@@ -5,1052 +5,1327 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PVCA Trail Maintenance Tracker</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { margin: 0; display: flex; flex-direction: column; height: 100vh; background: #f4f6f5; color: #1f2933; }
-    header { background: #1e4620; color: white; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    header h1 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
-    .header-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .status-pill { font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; font-weight: 700; cursor: pointer; border: none; }
-    .status-live { background: #dcfce7; color: #166534; }
-    .status-local { background: #fef3c7; color: #92400e; }
-    .btn-hdr { background: rgba(255,255,255,0.15); color: white; border: 1px solid rgba(255,255,255,0.3); padding: 5px 10px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
-    .btn-hdr:hover { background: rgba(255,255,255,0.25); }
-    .error-banner { display: none; background: #fee2e2; color: #991b1b; padding: 8px 16px; font-size: 0.85rem; font-weight: 600; border-bottom: 1px solid #fecaca; }
-
-    .controls { background: white; padding: 10px 16px; border-bottom: 1px solid #d9e2ec; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tab { padding: 7px 12px; border: 1px solid #cbd2d9; background: #f8fafc; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.83rem; }
-    .tab.active { background: #1e4620; color: white; border-color: #1e4620; }
-    .tab.issues-tab.active { background: #b91c1c; border-color: #b91c1c; }
-    .right-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .stats { font-size: 0.83rem; font-weight: 600; color: #334e68; }
-    .batch-toggle { padding: 6px 10px; border: 1px solid #2563eb; color: #2563eb; background: #eff6ff; border-radius: 6px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
-    .batch-toggle.active { background: #2563eb; color: white; }
-
-    .main { display: flex; flex: 1; overflow: hidden; position: relative; }
-    #map { flex: 2; height: 100%; }
-    .sidebar { flex: 1; max-width: 420px; background: white; border-left: 1px solid #d9e2ec; overflow-y: auto; padding: 14px; padding-bottom: 70px; }
-
-    /* Grouped Trail Cards */
-    .group-card { border: 1px solid #d9e2ec; border-radius: 8px; margin-bottom: 10px; overflow: hidden; background: #fff; }
-    .group-header { background: #f8fafc; padding: 8px 12px; border-bottom: 1px solid #e4e7eb; display: flex; justify-content: space-between; align-items: center; }
-    .group-title-wrap { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; color: #102a43; }
-    .group-count { font-size: 0.75rem; font-weight: 600; color: #52606d; background: #e4e7eb; padding: 2px 7px; border-radius: 10px; }
-    .segment-row { padding: 9px 12px; border-bottom: 1px solid #f0f4f8; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; transition: 0.12s; }
-    .segment-row:last-child { border-bottom: none; }
-    .segment-row:hover { background: #f4f8f5; }
-    .segment-row.selected { background: #eff6ff; }
-    .seg-left { display: flex; align-items: flex-start; gap: 8px; }
-    .seg-name { font-weight: 600; font-size: 0.88rem; color: #1f2933; }
-    .seg-meta { font-size: 0.77rem; color: #52606d; margin-top: 2px; }
-
-    .badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 12px; font-weight: 700; white-space: nowrap; }
-    .badge-todo { background: #fee2e2; color: #991b1b; }
-    .badge-progress { background: #fef3c7; color: #92400e; }
-    .badge-done { background: #dcfce7; color: #166534; }
-
-    /* Floating Batch Bar */
-    .batch-bar { display: none; position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1e3a8a; color: white; padding: 10px 18px; border-radius: 30px; box-shadow: 0 8px 20px rgba(0,0,0,0.25); z-index: 900; align-items: center; gap: 12px; font-size: 0.88rem; font-weight: 600; }
-    .batch-bar button { background: #22c55e; color: #052e16; border: none; padding: 6px 14px; border-radius: 20px; font-weight: 700; cursor: pointer; }
-    .batch-bar button.clear-btn { background: rgba(255,255,255,0.2); color: white; padding: 6px 10px; }
-
-    /* Issue Cards */
-    .issue-banner { background: #fef2f2; border: 1px solid #fecaca; padding: 10px; border-radius: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
-    .btn-report { background: #dc2626; color: white; border: none; padding: 7px 12px; border-radius: 6px; font-weight: 700; font-size: 0.82rem; cursor: pointer; }
-    .issue-card { border: 1px solid #e4e7eb; border-left: 4px solid #dc2626; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
-    .issue-card.resolved { border-left-color: #16a34a; opacity: 0.82; }
-
-    /* Modals */
-    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 1000; align-items: center; justify-content: center; padding: 16px; }
-    .modal { background: white; border-radius: 10px; max-width: 460px; width: 100%; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); max-height: 90vh; overflow-y: auto; }
-    .modal h2 { margin: 0 0 6px 0; font-size: 1.15rem; color: #1e4620; }
-    .form-group { margin-bottom: 11px; }
-    .form-group label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 4px; color: #334e68; }
-    .form-group input[type="text"], .form-group input[type="password"], .form-group input[type="date"], .form-group select, .form-group textarea { width: 100%; padding: 8px; border: 1px solid #cbd2d9; border-radius: 6px; font-size: 0.9rem; }
-    .checkbox-row { display: flex; align-items: center; gap: 8px; background: #f0fdf4; padding: 9px; border-radius: 6px; border: 1px solid #bbf7d0; }
-    .btn-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
-    button.primary { background: #1e4620; color: white; border: none; padding: 9px 15px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-    button.secondary { background: #e4e7eb; color: #1f2933; border: none; padding: 9px 15px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-    button.danger { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; padding: 9px 15px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-
-    /* History List with Edit & Delete */
-    .history-list { margin-top: 14px; border-top: 1px solid #e4e7eb; padding-top: 10px; font-size: 0.82rem; }
-    .history-item { padding: 7px 6px; border-bottom: 1px dashed #e4e7eb; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; border-radius: 4px; }
-    .history-item.editing { background: #fef3c7; border: 1px solid #fcd34d; }
-    .history-text { flex: 1; color: #334e68; line-height: 1.35; }
-    .history-actions { display: flex; gap: 4px; flex-shrink: 0; }
-    .btn-mini { padding: 3px 7px; font-size: 0.74rem; border-radius: 4px; border: 1px solid #cbd2d9; background: #f8fafc; cursor: pointer; font-weight: 600; }
-    .btn-mini:hover { background: #e2e8f0; }
-    .btn-mini.del { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
-    .btn-mini.del:hover { background: #fee2e2; }
-    .edit-banner { display: none; background: #fef3c7; color: #92400e; padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; margin-bottom: 10px; justify-content: space-between; align-items: center; }
-
-    .pin-drop-hint { display: none; position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #dc2626; color: white; padding: 8px 16px; border-radius: 20px; font-weight: 700; font-size: 0.85rem; z-index: 950; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
-
-    @media (max-width: 768px) {
-      .main { flex-direction: column; }
-      #map { height: 46vh; flex: none; }
-      .sidebar { max-width: 100%; height: 54vh; border-left: none; border-top: 1px solid #d9e2ec; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f4f6f8;
+      color: #1f2937;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
     }
+    header {
+      background: #1b4332;
+      color: #fff;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+      z-index: 1000;
+    }
+    header h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.2px; }
+    .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .btn {
+      border: none;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-light { background: #ffffff; color: #1b4332; }
+    .btn-accent { background: #40916c; color: #fff; }
+    .btn-warn { background: #d97706; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-muted { background: #e5e7eb; color: #374151; }
+    .sync-pill {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .sync-pill.live { background: #d1fae5; color: #065f46; }
+
+    #errorBanner {
+      display: none;
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      border-bottom: 1px solid #fca5a5;
+    }
+
+    .tabs {
+      display: flex;
+      background: #ffffff;
+      border-bottom: 1px solid #d1d5db;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .tab {
+      flex: 1;
+      min-width: 105px;
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #4b5563;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      background: none;
+      border-top: none;
+      border-left: none;
+      border-right: none;
+      white-space: nowrap;
+    }
+    .tab.active { color: #1b4332; border-bottom-color: #2d6a4f; background: #f0fdf4; }
+    .badge {
+      display: inline-block;
+      background: #dc2626;
+      color: #fff;
+      font-size: 0.7rem;
+      padding: 1px 6px;
+      border-radius: 999px;
+      margin-left: 4px;
+    }
+
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+    #map { flex: 1.25; height: 100%; z-index: 1; }
+    .sidebar {
+      flex: 1;
+      max-width: 460px;
+      background: #f9fafb;
+      border-left: 1px solid #d1d5db;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-toolbar {
+      padding: 8px 12px;
+      background: #fff;
+      border-bottom: 1px solid #e5e7eb;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .sidebar-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Mobile layout: compact map + natural full-page scrolling */
+    @media (max-width: 768px) {
+      body {
+        height: auto;
+        min-height: 100vh;
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+      .main {
+        flex-direction: column;
+        overflow: visible;
+        flex: none;
+      }
+      #map {
+        flex: none;
+        width: 100%;
+        height: 36vh;
+        min-height: 230px;
+        max-height: 320px;
+      }
+      .sidebar {
+        max-width: 100%;
+        width: 100%;
+        border-left: none;
+        border-top: 1px solid #d1d5db;
+        overflow: visible;
+        flex: none;
+      }
+      .sidebar-list {
+        overflow: visible;
+        padding-bottom: 84px;
+      }
+    }
+
+    .group-card {
+      flex-shrink: 0;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .group-header {
+      padding: 9px 12px;
+      background: #f3f4f6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .group-title { font-weight: 700; font-size: 0.92rem; color: #111827; display: flex; align-items: center; gap: 6px; }
+    .group-count { font-size: 0.76rem; font-weight: 600; color: #4b5563; background: #e5e7eb; padding: 2px 7px; border-radius: 999px; }
+    .segment-row {
+      padding: 9px 12px;
+      border-bottom: 1px solid #f3f4f6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .segment-row:last-child { border-bottom: none; }
+    .segment-row:hover { background: #f9fafb; }
+    .segment-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+    .segment-name { font-size: 0.88rem; font-weight: 600; color: #1f2937; }
+    .segment-sub { font-size: 0.76rem; color: #6b7280; margin-top: 2px; }
+    .status-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .st-done { background: #d1fae5; color: #065f46; }
+    .st-partial { background: #fef3c7; color: #92400e; }
+    .st-todo { background: #fee2e2; color: #991b1b; }
+
+    .issue-card {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-left: 4px solid #dc2626;
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    .issue-card.resolved { border-left-color: #16a34a; opacity: 0.78; }
+    .issue-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .issue-cat { font-weight: 700; font-size: 0.86rem; }
+    .issue-desc { font-size: 0.85rem; color: #374151; margin-bottom: 4px; }
+    .issue-meta { font-size: 0.75rem; color: #6b7280; }
+
+    #batchBar {
+      display: none;
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e3a8a;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+      z-index: 1500;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    #pinDropBanner {
+      display: none;
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #b91c1c;
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      z-index: 1500;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 2000;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .modal {
+      background: #fff;
+      border-radius: 10px;
+      width: 100%;
+      max-width: 460px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+    }
+    .modal h2 { font-size: 1.05rem; margin-bottom: 10px; color: #111827; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 0.8rem; font-weight: 600; color: #374151; margin-bottom: 4px; }
+    .form-group input, .form-group select, .form-group textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    .modal-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+    .history-box { margin-top: 14px; border-top: 1px solid #e5e7eb; padding-top: 10px; }
+    .history-box h3 { font-size: 0.85rem; color: #374151; margin-bottom: 6px; }
+    .history-item {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      padding: 7px 9px;
+      margin-bottom: 6px;
+      font-size: 0.8rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .icon-btn {
+      background: none;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: #e5e7eb; }
   </style>
 </head>
 <body>
 
-<header>
-  <h1>🌲 PVCA Trail Tracker <button id="syncStatusBtn" class="status-pill status-local" onclick="openSyncModal()">⚠️ Local Mode</button></h1>
-  <div class="header-actions">
-    <button class="btn-hdr" onclick="document.getElementById('geojsonInput').click()">📂 Load GeoJSON</button>
-    <input type="file" id="geojsonInput" accept=".json,.geojson" style="display:none" onchange="handleGeoJSONUpload(event)" />
-    <button class="btn-hdr" onclick="exportCSV()">📥 Export CSV</button>
-  </div>
-</header>
+  <header>
+    <h1>🌲 PVCA Trail Tracker</h1>
+    <div class="header-actions">
+      <span id="syncStatus" class="sync-pill" onclick="openDbModal()">⚠️ Local Mode</span>
+      <label class="btn btn-light" style="cursor:pointer;">
+        📂 Load GeoJSON
+        <input type="file" id="geojsonInput" accept=".json,.geojson" style="display:none;" />
+      </label>
+      <button class="btn btn-light" onclick="exportCSV()">📥 Export CSV</button>
+    </div>
+  </header>
 
-<div id="errorBanner" class="error-banner"></div>
-<div id="pinDropHint" class="pin-drop-hint">📍 Tap the map where the issue is located (or click Cancel) <button onclick="cancelPinDrop()" style="margin-left:8px; border:none; border-radius:10px; padding:2px 8px; cursor:pointer;">Cancel</button></div>
+  <div id="errorBanner"></div>
+  <div id="pinDropBanner">📍 Tap the map where the issue is located <button class="btn btn-light" style="margin-left:8px;padding:2px 8px;" onclick="cancelPinDrop()">Cancel</button></div>
 
-<div class="controls">
   <div class="tabs">
-    <button class="tab active" data-task="brushing" onclick="setTask('brushing')">🌿 Spring Brushing</button>
-    <button class="tab" data-task="drains" onclick="setTask('drains')">💧 Drain Work</button>
-    <button class="tab" data-task="leaves" onclick="setTask('leaves')">🍂 Fall Leaf Blowing</button>
-    <button class="tab issues-tab" data-task="issues" onclick="setTask('issues')">⚠️ Issues (<span id="openIssueCount">0</span>)</button>
+    <button class="tab active" data-tab="brushing" onclick="switchTab('brushing')">🌿 Spring Brushing</button>
+    <button class="tab" data-tab="drains" onclick="switchTab('drains')">💧 Drain Work</button>
+    <button class="tab" data-tab="leaves" onclick="switchTab('leaves')">🍂 Leaf Blowing</button>
+    <button class="tab" data-tab="issues" onclick="switchTab('issues')">⚠️ Issues <span id="openIssueCount" class="badge">0</span></button>
   </div>
-  <div class="right-controls">
-    <span class="stats" id="progressStats">Loading...</span>
-    <button class="batch-toggle" id="batchToggleBtn" onclick="toggleBatchMode()">☑️ Batch Select</button>
-  </div>
-</div>
 
-<div class="main">
-  <div id="map"></div>
-  <div class="sidebar" id="sidebarContent"></div>
-</div>
-
-<div class="batch-bar" id="batchBar">
-  <span id="batchCountText">0 segments selected</span>
-  <button onclick="openBatchLogModal()">Log Work for Selected</button>
-  <button class="clear-btn" onclick="clearBatchSelection()">Clear</button>
-</div>
-
-<!-- Work Log Modal (Single, Batch & Edit) -->
-<div class="modal-backdrop" id="logModal">
-  <div class="modal">
-    <h2 id="modalTitle">Log Work</h2>
-    <p id="modalSubtitle" style="font-size:0.83rem; color:#52606d; margin-top:0;"></p>
-    <div class="edit-banner" id="editBanner">
-      <span>✏️ Editing existing entry</span>
-      <button type="button" class="btn-mini" onclick="cancelEditLog()">Cancel Edit</button>
-    </div>
-
-    <div class="form-group">
-      <label>Date Completed</label>
-      <input type="date" id="logDate" />
-    </div>
-    <div class="form-group">
-      <label>Volunteer Name(s)</label>
-      <input type="text" id="logVolunteer" placeholder="e.g., Alex, Sam & Pat" />
-    </div>
-    <div class="form-group" id="leafSeasonBox" style="display:none;">
-      <div class="checkbox-row">
-        <input type="checkbox" id="leafSeasonDone" />
-        <label for="leafSeasonDone" style="margin:0; cursor:pointer;">Final sweep — mark leaf blowing done for season</label>
+  <div class="main">
+    <div id="map"></div>
+    <div class="sidebar">
+      <div class="sidebar-toolbar" id="sidebarToolbar"></div>
+      <div class="sidebar-list" id="sidebarList">
+        <div style="padding:20px;text-align:center;color:#6b7280;font-size:0.88rem;">Loading trails...</div>
       </div>
     </div>
-    <div class="form-group">
-      <label>Notes (optional)</label>
-      <textarea id="logNotes" rows="2" placeholder="Cleared water bars, heavy leaves near bridge..."></textarea>
-    </div>
-
-    <div class="btn-row">
-      <button class="secondary" onclick="closeModal('logModal')">Close</button>
-      <button class="primary" id="saveLogBtn" onclick="saveWorkLog()">Save Work Log</button>
-    </div>
-
-    <div class="history-list" id="historyList"></div>
   </div>
-</div>
 
-<!-- Issue Report / Edit / Resolve Modal -->
-<div class="modal-backdrop" id="issueModal">
-  <div class="modal">
-    <h2 id="issueModalTitle">Report Trail Issue</h2>
-    <p id="issueCoordsText" style="font-size:0.8rem; color:#52606d; margin-top:0;"></p>
+  <div id="batchBar">
+    <span id="batchCountText">0 segments selected</span>
+    <button class="btn btn-accent" onclick="openBatchModal()">Log Work for Selected</button>
+    <button class="btn btn-light" onclick="clearBatchSelection()">Clear</button>
+  </div>
 
-    <div class="form-group">
-      <label>Category</label>
-      <select id="issueCategory">
-        <option value="Fallen Tree">🌲 Fallen Tree / Blowdown</option>
-        <option value="Blocked Drain / Culvert">💧 Blocked Drain / Culvert</option>
-        <option value="Mud / Erosion">🥾 Severe Mud / Erosion</option>
-        <option value="Overgrown Brush">🌿 Overgrown Brush / Hazard</option>
-        <option value="Bridge / Boardwalk">🌉 Bridge / Boardwalk Damage</option>
-        <option value="Other">⚠️ Other Issue</option>
-      </select>
-    </div>
-    <div class="form-group">
-      <label>Nearest Trail Segment</label>
-      <select id="issueTrailSelect"></select>
-    </div>
-    <div class="form-group">
-      <label>Description & Tools Needed</label>
-      <textarea id="issueDesc" rows="2" placeholder="e.g., 14-inch fir across trail, needs chainsaw..."></textarea>
-    </div>
-    <div class="form-group">
-      <label>Reported By & Date</label>
-      <div style="display:flex; gap:8px;">
-        <input type="text" id="issueReporter" placeholder="Your name" style="flex:1;" />
-        <input type="date" id="issueDateReported" style="flex:1;" />
-      </div>
-    </div>
-
-    <div id="resolveSection" style="display:none; background:#f0fdf4; border:1px solid #bbf7d0; padding:10px; border-radius:6px; margin-top:10px;">
-      <div class="checkbox-row" style="border:none; padding:0; margin-bottom:8px;">
-        <input type="checkbox" id="issueResolvedCheck" onchange="toggleResolveInputs()" />
-        <label for="issueResolvedCheck" style="margin:0; font-weight:700; color:#166534; cursor:pointer;">✅ Mark Issue Cleared / Resolved</label>
-      </div>
-      <div id="resolveDetails" style="display:none; gap:8px;">
-        <input type="text" id="issueClearedBy" placeholder="Cleared by (name)" style="flex:1; padding:6px; border:1px solid #cbd2d9; border-radius:4px;" />
-        <input type="date" id="issueDateCleared" style="flex:1; padding:6px; border:1px solid #cbd2d9; border-radius:4px;" />
-      </div>
-    </div>
-
-    <div class="btn-row">
-      <button class="danger" id="deleteIssueBtn" style="display:none; margin-right:auto;" onclick="deleteCurrentIssue()">🗑️ Delete Issue</button>
-      <button class="secondary" onclick="closeModal('issueModal')">Cancel</button>
-      <button class="primary" onclick="saveIssue()">Save Issue</button>
+  <!-- Work Log Modal -->
+  <div class="modal-backdrop" id="logModalBackdrop">
+    <div class="modal">
+      <h2 id="logModalTitle">Log Trail Work</h2>
+      <form id="logForm" onsubmit="saveWorkLog(event)">
+        <input type="hidden" id="logTrailId" />
+        <input type="hidden" id="editLogId" />
+        <input type="hidden" id="isBatchMode" value="false" />
+        <div class="form-group">
+          <label for="logDate">Date</label>
+          <input type="date" id="logDate" required />
+        </div>
+        <div class="form-group">
+          <label for="logVolunteer">Volunteer / Crew Name(s)</label>
+          <input type="text" id="logVolunteer" placeholder="e.g., Chris M., Sarah K." required />
+        </div>
+        <div class="form-group">
+          <label for="logNotes">Notes (optional)</label>
+          <textarea id="logNotes" rows="2" placeholder="Cleared blackberry overhang, cleaned 2 culverts..."></textarea>
+        </div>
+        <div class="form-group" id="seasonDoneGroup" style="display:none;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="logSeasonDone" style="width:auto;" />
+            Final leaf-blowing sweep for the season (marks Green)
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-muted" onclick="closeModal('logModalBackdrop')">Cancel</button>
+          <button type="submit" class="btn btn-accent" id="logSubmitBtn">Save Work Log</button>
+        </div>
+      </form>
+      <div class="history-box" id="logHistoryBox"></div>
     </div>
   </div>
-</div>
 
-<!-- Database Sync Modal -->
-<div class="modal-backdrop" id="syncModal">
-  <div class="modal">
-    <h2>☁️ Supabase Live Sync</h2>
-    <p style="font-size:0.82rem; color:#52606d; margin-top:0;">Connect to your free Supabase database so updates sync across all volunteer phones.</p>
-    <div id="syncErrorBox" style="display:none; background:#fee2e2; color:#991b1b; padding:8px; border-radius:6px; font-size:0.8rem; margin-bottom:10px;"></div>
-
-    <div class="form-group">
-      <label>Supabase Project URL</label>
-      <input type="text" id="cfgUrl" placeholder="https://yourprojectid.supabase.co" />
-    </div>
-    <div class="form-group">
-      <label>Publishable Key (sb_publishable_...)</label>
-      <input type="text" id="cfgKey" placeholder="sb_publishable_..." />
-    </div>
-    <div class="form-group">
-      <label>Optional Volunteer Crew PIN (protects edits/deletes)</label>
-      <input type="text" id="cfgPin" placeholder="Leave blank for open access" />
-    </div>
-
-    <div class="btn-row">
-      <button class="secondary" onclick="closeModal('syncModal')">Close</button>
-      <button class="primary" onclick="connectFromModal()">Connect & Sync</button>
+  <!-- Issue Modal -->
+  <div class="modal-backdrop" id="issueModalBackdrop">
+    <div class="modal">
+      <h2 id="issueModalTitle">Report Trail Issue</h2>
+      <form id="issueForm" onsubmit="saveIssue(event)">
+        <input type="hidden" id="issueId" />
+        <input type="hidden" id="issueLat" />
+        <input type="hidden" id="issueLng" />
+        <div class="form-group">
+          <label for="issueCategory">Category</label>
+          <select id="issueCategory">
+            <option value="Fallen Tree">🌲 Fallen Tree</option>
+            <option value="Blocked Drain">💧 Blocked Drain / Culvert</option>
+            <option value="Tread Damage">🥾 Tread Damage / Mud</option>
+            <option value="Overgrown">🌿 Overgrown / Brush</option>
+            <option value="Other">🪧 Signage / Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="issueTrailSelect">Nearest Trail Segment</label>
+          <select id="issueTrailSelect"></select>
+        </div>
+        <div class="form-group">
+          <label for="issueDesc">Description &amp; Tools Needed</label>
+          <textarea id="issueDesc" rows="2" placeholder="e.g., 14-inch cedar across trail near bridge, needs chainsaw" required></textarea>
+        </div>
+        <div class="form-group">
+          <label for="issueReporter">Reported By</label>
+          <input type="text" id="issueReporter" placeholder="Your name" required />
+        </div>
+        <div class="form-group">
+          <label for="issueDate">Date Reported</label>
+          <input type="date" id="issueDate" required />
+        </div>
+        <div id="issueResolveSection" style="display:none;border-top:1px solid #e5e7eb;padding-top:10px;margin-top:10px;">
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="issueResolvedCheck" style="width:auto;" onchange="toggleClearedFields()" />
+              Mark Issue Cleared / Resolved
+            </label>
+          </div>
+          <div id="clearedFields" style="display:none;">
+            <div class="form-group">
+              <label for="issueClearedBy">Cleared By</label>
+              <input type="text" id="issueClearedBy" placeholder="Volunteer name" />
+            </div>
+            <div class="form-group">
+              <label for="issueDateCleared">Date Cleared</label>
+              <input type="date" id="issueDateCleared" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger" id="deleteIssueBtn" style="display:none;" onclick="deleteCurrentIssue()">🗑️ Delete Issue</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="btn btn-muted" onclick="closeModal('issueModalBackdrop')">Cancel</button>
+            <button type="submit" class="btn btn-accent">Save Issue</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
-</div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-  // =========================================================================
-  // VOLUNTEER CREW CONFIGURATION (Paste your Supabase values inside quotes)
-  // =========================================================================
-  const SUPABASE_URL = "https://kohyjksfbvxkcudrnqre.supabase.co";
-  const SUPABASE_KEY = "sb_publishable_4MJGzcqSz77Ql97uZaK2uQ_PymeQ71_";
-  const CREW_PIN     = "98296";
-  // =========================================================================
+  <!-- Supabase Config Modal -->
+  <div class="modal-backdrop" id="dbModalBackdrop">
+    <div class="modal">
+      <h2>☁️ Supabase Live Sync</h2>
+      <p style="font-size:0.8rem;color:#4b5563;margin-bottom:10px;">
+        Pre-fill the <code>VOLUNTEER CREW CONFIGURATION</code> block at the top of <code>index.html</code> before hosting on GitHub Pages so volunteers connect automatically.
+      </p>
+      <div class="form-group">
+        <label for="cfgUrl">Supabase Project URL</label>
+        <input type="text" id="cfgUrl" placeholder="https://xyzcompany.supabase.co" />
+      </div>
+      <div class="form-group">
+        <label for="cfgKey">Publishable Key (sb_publishable_...)</label>
+        <input type="text" id="cfgKey" placeholder="sb_publishable_..." />
+      </div>
+      <div class="form-group">
+        <label for="cfgPin">Optional Volunteer Crew PIN</label>
+        <input type="text" id="cfgPin" placeholder="Leave blank for open volunteer logging" />
+      </div>
+      <div class="form-group">
+        <label for="cfgNtfy">Optional ntfy.sh Admin Topic</label>
+        <input type="text" id="cfgNtfy" placeholder="e.g., pvca-admin-98296-trails" />
+      </div>
+      <div id="dbModalError" style="color:#dc2626;font-size:0.8rem;margin-bottom:8px;display:none;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-muted" onclick="closeModal('dbModalBackdrop')">Close</button>
+        <button type="button" class="btn btn-accent" onclick="saveDbConfig()">Connect &amp; Sync</button>
+      </div>
+    </div>
+  </div>
 
-  const CURRENT_YEAR = new Date().getFullYear();
-  let currentTask = "brushing";
-  let batchMode = false;
-  let selectedSegments = new Set();
-  let modalTrailIds = [];
-  let editingLogId = null;
+  <script>
+    // =========================================================================
+    // VOLUNTEER CREW CONFIGURATION (Paste your values here before GitHub upload)
+    // =========================================================================
+	  const SUPABASE_URL = "https://kohyjksfbvxkcudrnqre.supabase.co";
+  	const SUPABASE_KEY = "sb_publishable_4MJGzcqSz77Ql97uZaK2uQ_PymeQ71_";
+	  const CREW_PIN     = "98296";
+    const NTFY_TOPIC   = "pvca-trail-admin-jp-alerts"; // Optional: e.g., "pvca-admin-98296-trails"
+    // =========================================================================
 
-  let pinDropMode = false;
-  let pendingIssueCoords = null;
-  let editingIssueId = null;
+    let activeUrl  = cleanUrl(SUPABASE_URL || localStorage.getItem("pvca_sb_url") || "");
+    let activeKey  = (SUPABASE_KEY || localStorage.getItem("pvca_sb_key") || "").trim();
+    let activePin  = (CREW_PIN || localStorage.getItem("pvca_crew_pin") || "").trim();
+    let activeNtfy = (NTFY_TOPIC || localStorage.getItem("pvca_ntfy_topic") || "").trim();
 
-  let isLive = false;
-  let activeUrl = "";
-  let activeKey = "";
-  let activePin = "";
+    let isLive = false;
+    let currentTab = "brushing";
+    let multiSelectMode = false;
+    let selectedTrailIds = new Set();
+    let pinDropMode = false;
+    let pinVerified = false;
 
-  // App state
-  let trails = [];
-  let workLogs = [];
-  let issues = [];
-  let mapLayers = [];
+    let trails = [];
+    let workLogs = [];
+    let issues = [];
 
-  // Fallback sample trails (replaced once GeoJSON or Supabase trails load)
-  const SAMPLE_TRAILS = [
-    { id: "mainline-south", group_name: "Mainline Trail", segment_name: "South", coords: [[47.7895, -122.0785], [47.7915, -122.0810]] },
-    { id: "mainline-north", group_name: "Mainline Trail", segment_name: "North", coords: [[47.7915, -122.0810], [47.7955, -122.0850]] },
-    { id: "bigleaf-loop", group_name: "Bigleaf Trail", segment_name: "Main Loop", coords: [[47.7915, -122.0810], [47.7938, -122.0782], [47.7955, -122.0815]] },
-    { id: "red-alder", group_name: "Red Alder Trail", segment_name: "Full Trail", coords: [[47.7895, -122.0785], [47.7925, -122.0755], [47.7948, -122.0790]] }
-  ];
+    const map = L.map("map").setView([47.798, -122.092], 14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "© OpenStreetMap"
+    }).addTo(map);
 
-  // Parse "Trail Name - Segment Name" (supports -, –, —)
-  function splitTrailName(rawName) {
-    const clean = (rawName || "Unnamed Trail").trim();
-    const match = clean.match(/^(.+?)\s*[-–—]\s*(.+)$/);
-    if (match) {
-      return { group_name: match[1].trim(), segment_name: match[2].trim() };
+    const trailLayers = {};
+    const issueMarkers = [];
+
+    const SAMPLE_TRAILS = [
+      { id: "mainline-south", group_name: "Mainline Trail", segment_name: "South", coords: [[47.792, -122.095], [47.796, -122.093]] },
+      { id: "mainline-north", group_name: "Mainline Trail", segment_name: "North", coords: [[47.796, -122.093], [47.801, -122.091]] },
+      { id: "beaver-dam-loop", group_name: "Beaver Dam Loop", segment_name: "Full Loop", coords: [[47.796, -122.093], [47.797, -122.088], [47.800, -122.089], [47.801, -122.091]] }
+    ];
+
+    function cleanUrl(u) {
+      return (u || "").trim().replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
     }
-    return { group_name: clean, segment_name: "Full Trail" };
-  }
 
-  function cleanSupabaseUrl(url) {
-    return (url || "").trim().replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
-  }
-
-  function showError(msg) {
-    const el = document.getElementById("errorBanner");
-    if (!msg) {
-      el.style.display = "none";
-      return;
-    }
-    el.textContent = msg;
-    el.style.display = "block";
-  }
-
-  function verifyCrewPin() {
-    if (!activePin) return true;
-    const cached = sessionStorage.getItem("pvca_pin_ok");
-    if (cached === activePin) return true;
-    const entered = prompt("Enter Volunteer Crew PIN to save or delete changes:");
-    if (entered === activePin) {
-      sessionStorage.setItem("pvca_pin_ok", activePin);
-      return true;
-    }
-    alert("Incorrect PIN.");
-    return false;
-  }
-
-  // Initialize Map centered on Paradise Valley Conservation Area
-  const map = L.map("map").setView([47.7940, -122.0800], 15);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors"
-  }).addTo(map);
-
-  map.on("click", (e) => {
-    if (!pinDropMode) return;
-    pinDropMode = false;
-    document.getElementById("pinDropHint").style.display = "none";
-    pendingIssueCoords = { lat: Number(e.latlng.lat.toFixed(6)), lng: Number(e.latlng.lng.toFixed(6)) };
-    openIssueModal(null);
-  });
-
-  // Supabase REST helper
-  async function sbFetch(path, options = {}) {
-    const res = await fetch(`${activeUrl}/rest/v1/${path}`, {
-      ...options,
-      headers: {
-        "apikey": activeKey,
-        "Authorization": `Bearer ${activeKey}`,
-        "Content-Type": "application/json",
-        "Prefer": options.prefer || "return=representation",
-        ...(options.headers || {})
+    function splitTrailName(rawName) {
+      const clean = (rawName || "Unnamed Trail").trim();
+      const parts = clean.split(/\s*[-–—]\s*/);
+      if (parts.length >= 2 && parts[0] && parts.slice(1).join(" - ")) {
+        return { group_name: parts[0].trim(), segment_name: parts.slice(1).join(" - ").trim() };
       }
-    });
-    if (!res.ok) {
-      let detail = res.statusText;
+      return { group_name: clean, segment_name: "Full Trail" };
+    }
+
+    function todayISO() {
+      const d = new Date();
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split("T")[0];
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("errorBanner");
+      el.textContent = msg;
+      el.style.display = msg ? "block" : "none";
+    }
+
+    // Smart background push notifications via ntfy.sh
+    async function sendAdminNotification(title, message, tags = "evergreen_tree") {
+      if (!activeNtfy) return;
       try {
-        const errJson = await res.json();
-        detail = errJson.message || errJson.hint || JSON.stringify(errJson);
-      } catch (_) {}
-      throw new Error(`Supabase (${res.status}): ${detail}`);
-    }
-    if (res.status === 204) return null;
-    return res.json();
-  }
-
-  function updateSyncBadge() {
-    const btn = document.getElementById("syncStatusBtn");
-    if (isLive) {
-      btn.className = "status-pill status-live";
-      btn.textContent = "☁️ Live Sync";
-    } else {
-      btn.className = "status-pill status-local";
-      btn.textContent = "⚠️ Local Mode";
-    }
-  }
-
-  async function initApp() {
-    try {
-      const cfgUrl = cleanSupabaseUrl(SUPABASE_URL) || cleanSupabaseUrl(localStorage.getItem("pvca_sb_url"));
-      const cfgKey = (SUPABASE_KEY || localStorage.getItem("pvca_sb_key") || "").trim();
-      activePin = (CREW_PIN || localStorage.getItem("pvca_sb_pin") || "").trim();
-
-      if (cfgUrl && cfgKey && !cfgUrl.includes("yourprojectid")) {
-        activeUrl = cfgUrl;
-        activeKey = cfgKey;
-        await loadFromSupabase();
-        isLive = true;
-      } else {
-        loadFromLocal();
+        await fetch(`https://ntfy.sh/${encodeURIComponent(activeNtfy)}`, {
+          method: "POST",
+          headers: {
+            "Title": title,
+            "Tags": tags
+          },
+          body: message
+        });
+      } catch (e) {
+        console.warn("Notification skipped:", e);
       }
-    } catch (err) {
-      console.error(err);
-      isLive = false;
-      showError(`Database sync warning: ${err.message}. Showing local data.`);
-      loadFromLocal();
     }
-    updateSyncBadge();
-    fitMapToTrails();
-    render();
-  }
 
-  async function loadFromSupabase() {
-    const [dbTrails, dbLogs, dbIssues] = await Promise.all([
-      sbFetch("trails?select=*"),
-      sbFetch("work_logs?select=*"),
-      sbFetch("issues?select=*")
-    ]);
-
-    trails = (dbTrails && dbTrails.length > 0)
-      ? dbTrails.map(t => {
-          const parsed = t.segment_name && t.segment_name !== "Full Trail"
-            ? { group_name: t.group_name, segment_name: t.segment_name }
-            : splitTrailName(t.group_name);
-          return { ...t, ...parsed };
-        })
-      : SAMPLE_TRAILS;
-
-    workLogs = dbLogs || [];
-    issues = dbIssues || [];
-  }
-
-  function loadFromLocal() {
-    const savedTrails = localStorage.getItem("pvca_trails_v5");
-    const savedLogs = localStorage.getItem("pvca_logs_v5");
-    const savedIssues = localStorage.getItem("pvca_issues_v5");
-    trails = savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS;
-    workLogs = savedLogs ? JSON.parse(savedLogs) : [];
-    issues = savedIssues ? JSON.parse(savedIssues) : [];
-  }
-
-  function saveLocalFallback() {
-    localStorage.setItem("pvca_trails_v5", JSON.stringify(trails));
-    localStorage.setItem("pvca_logs_v5", JSON.stringify(workLogs));
-    localStorage.setItem("pvca_issues_v5", JSON.stringify(issues));
-  }
-
-  function fitMapToTrails() {
-    const allCoords = [];
-    trails.forEach(t => (t.coords || []).forEach(c => allCoords.push(c)));
-    if (allCoords.length > 1) {
-      map.fitBounds(L.latLngBounds(allCoords), { padding: [25, 25] });
-    }
-  }
-
-  // GeoJSON Upload
-  async function handleGeoJSONUpload(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    if (!verifyCrewPin()) return;
-
-    try {
-      const text = await file.text();
-      const geo = JSON.parse(text);
-      const features = geo.type === "FeatureCollection" ? geo.features : [geo];
-      const imported = [];
-
-      features.forEach((f, idx) => {
-        if (!f.geometry) return;
-        const props = f.properties || {};
-        const rawName = props.name || props.Name || props.NAME || props.trail_name || props.title || `Trail ${idx + 1}`;
-        const { group_name, segment_name } = splitTrailName(rawName);
-        const slug = `${group_name}-${segment_name}-${idx}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-
-        if (f.geometry.type === "LineString") {
-          const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
-          imported.push({ id: slug, group_name, segment_name, coords });
-        } else if (f.geometry.type === "MultiLineString") {
-          f.geometry.coordinates.forEach((part, pIdx) => {
-            const coords = part.map(c => [c[1], c[0]]);
-            const segLabel = f.geometry.coordinates.length > 1 ? `${segment_name} (Part ${pIdx + 1})` : segment_name;
-            imported.push({ id: `${slug}-${pIdx}`, group_name, segment_name: segLabel, coords });
-          });
+    async function sbFetch(path, options = {}) {
+      const res = await fetch(`${activeUrl}/rest/v1/${path}`, {
+        ...options,
+        headers: {
+          "apikey": activeKey,
+          "Authorization": `Bearer ${activeKey}`,
+          "Content-Type": "application/json",
+          "Prefer": options.prefer || "return=representation",
+          ...(options.headers || {})
         }
       });
+      if (!res.ok) {
+        let errText = res.statusText;
+        try {
+          const errJson = await res.json();
+          errText = errJson.message || errJson.hint || JSON.stringify(errJson);
+        } catch (_) {}
+        throw new Error(`Supabase (${res.status}): ${errText}`);
+      }
+      if (res.status === 204) return null;
+      return res.json();
+    }
 
-      if (imported.length === 0) {
-        alert("No trail lines (LineString or MultiLineString) found in that GeoJSON file.");
+    async function initApp() {
+      try {
+        if (activeUrl && activeKey && !activeUrl.includes("yourprojectid")) {
+          await syncFromSupabase();
+        } else {
+          loadFromLocal();
+        }
+      } catch (err) {
+        console.error(err);
+        showError(`Startup notice: ${err.message}. Running in Local Mode.`);
+        loadFromLocal();
+      }
+    }
+
+    async function syncFromSupabase() {
+      const [dbTrails, dbLogs, dbIssues] = await Promise.all([
+        sbFetch("trails?select=*"),
+        sbFetch("work_logs?select=*&order=date.desc"),
+        sbFetch("issues?select=*&order=created_at.desc")
+      ]);
+
+      trails = (dbTrails && dbTrails.length) ? dbTrails.map(t => {
+        const parsed = splitTrailName(t.segment_name === "Full Trail" ? t.group_name : `${t.group_name} - ${t.segment_name}`);
+        return { ...t, group_name: parsed.group_name, segment_name: parsed.segment_name };
+      }) : SAMPLE_TRAILS;
+
+      workLogs = dbLogs || [];
+      issues = dbIssues || [];
+      isLive = true;
+      updateSyncBadge();
+      renderAll(true);
+    }
+
+    function loadFromLocal() {
+      isLive = false;
+      updateSyncBadge();
+      const savedTrails = localStorage.getItem("pvca_trails");
+      trails = savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS;
+      workLogs = JSON.parse(localStorage.getItem("pvca_logs") || "[]");
+      issues = JSON.parse(localStorage.getItem("pvca_issues") || "[]");
+      renderAll(true);
+    }
+
+    function saveLocalState() {
+      localStorage.setItem("pvca_trails", JSON.stringify(trails));
+      localStorage.setItem("pvca_logs", JSON.stringify(workLogs));
+      localStorage.setItem("pvca_issues", JSON.stringify(issues));
+    }
+
+    function updateSyncBadge() {
+      const pill = document.getElementById("syncStatus");
+      if (isLive) {
+        pill.textContent = "☁️ Live Sync";
+        pill.classList.add("live");
+      } else {
+        pill.textContent = "⚠️ Local Mode";
+        pill.classList.remove("live");
+      }
+    }
+
+    function checkPin() {
+      if (!activePin || pinVerified) return true;
+      const entered = prompt("Enter Volunteer Crew PIN:");
+      if (entered === activePin) {
+        pinVerified = true;
+        return true;
+      }
+      alert("Incorrect Crew PIN.");
+      return false;
+    }
+
+    function getTrailStatus(trailId, task) {
+      const year = new Date().getFullYear().toString();
+      const logs = workLogs.filter(l => l.trail_id === trailId && l.task === task && (l.date || "").startsWith(year));
+      if (logs.length === 0) return { code: "todo", label: "Needs Work", color: "#dc2626", count: 0 };
+      if (task === "leaves") {
+        const isFinal = logs.some(l => l.season_done);
+        return isFinal
+          ? { code: "done", label: `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
+          : { code: "partial", label: `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
+      }
+      return { code: "done", label: `Done (${logs[0].date})`, color: "#16a34a", count: logs.length };
+    }
+
+    function renderAll(fitBounds = false) {
+      const openCount = issues.filter(i => !i.resolved).length;
+      document.getElementById("openIssueCount").textContent = openCount;
+      renderMap(fitBounds);
+      renderSidebar();
+      updateBatchBar();
+    }
+
+    function renderMap(fitBounds) {
+      Object.values(trailLayers).forEach(layer => map.removeLayer(layer));
+      issueMarkers.forEach(m => map.removeLayer(m));
+      issueMarkers.length = 0;
+
+      const allCoords = [];
+      trails.forEach(t => {
+        if (!t.coords || !t.coords.length) return;
+        t.coords.forEach(c => allCoords.push(c));
+
+        const st = currentTab === "issues"
+          ? { color: "#4b5563" }
+          : getTrailStatus(t.id, currentTab);
+
+        const isSelected = selectedTrailIds.has(t.id);
+        const line = L.polyline(t.coords, {
+          color: isSelected ? "#2563eb" : st.color,
+          weight: isSelected ? 7 : 5,
+          opacity: 0.9
+        }).addTo(map);
+
+        line.on("click", (e) => {
+          if (pinDropMode) return;
+          L.DomEvent.stopPropagation(e);
+          if (multiSelectMode && currentTab !== "issues") {
+            toggleTrailSelect(t.id);
+          } else if (currentTab !== "issues") {
+            openLogModal(t.id);
+          }
+        });
+
+        trailLayers[t.id] = line;
+      });
+
+      issues.forEach(iss => {
+        const iconHtml = iss.resolved
+          ? `<div style="background:#16a34a;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">✓</div>`
+          : `<div style="background:#dc2626;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">!</div>`;
+        const marker = L.marker([iss.lat, iss.lng], {
+          icon: L.divIcon({ html: iconHtml, className: "", iconSize: [26, 26], iconAnchor: [13, 13] })
+        }).addTo(map);
+        marker.on("click", () => openIssueModal(iss));
+        issueMarkers.push(marker);
+      });
+
+      if (fitBounds && allCoords.length > 0) {
+        map.fitBounds(L.latLngBounds(allCoords), { padding: [24, 24] });
+      }
+    }
+
+    function renderSidebar() {
+      const toolbar = document.getElementById("sidebarToolbar");
+      const list = document.getElementById("sidebarList");
+      list.innerHTML = "";
+
+      if (currentTab === "issues") {
+        toolbar.innerHTML = `
+          <span style="font-size:0.82rem;font-weight:600;color:#374151;">Trail Hazards &amp; Maintenance Needs</span>
+          <button class="btn btn-danger" onclick="startPinDrop()">+ Report Issue</button>
+        `;
+        if (issues.length === 0) {
+          list.innerHTML = `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No issues reported yet. Tap <b>+ Report Issue</b> to drop a pin on the map.</div>`;
+          return;
+        }
+        issues.forEach(iss => {
+          const t = trails.find(x => x.id === iss.trail_id);
+          const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : "General Park Area";
+          const card = document.createElement("div");
+          card.className = `issue-card ${iss.resolved ? "resolved" : ""}`;
+          card.innerHTML = `
+            <div class="issue-top">
+              <span class="issue-cat">${iss.resolved ? "✅" : "⚠️"} ${iss.category}</span>
+              <span class="status-pill ${iss.resolved ? "st-done" : "st-todo"}">${iss.resolved ? "Cleared" : "Open"}</span>
+            </div>
+            <div class="issue-desc">${iss.description}</div>
+            <div class="issue-meta"><b>${trailLabel}</b> • Reported ${iss.date_reported} by ${iss.reporter || "Volunteer"}${iss.resolved ? ` • Cleared ${iss.date_cleared || ""} by ${iss.cleared_by || "Crew"}` : ""}</div>
+          `;
+          card.onclick = () => openIssueModal(iss);
+          list.appendChild(card);
+        });
         return;
       }
 
-      if (isLive) {
-        await sbFetch("trails?id=neq.__none__", { method: "DELETE", prefer: "return=minimal" });
-        await sbFetch("trails", { method: "POST", body: JSON.stringify(imported) });
-      }
-
-      trails = imported;
-      saveLocalFallback();
-      selectedSegments.clear();
-      fitMapToTrails();
-      render();
-      alert(`Loaded ${imported.length} trail segments successfully!`);
-    } catch (err) {
-      alert(`GeoJSON upload failed: ${err.message}`);
-    } finally {
-      event.target.value = "";
-    }
-  }
-
-  // Status evaluation per trail segment
-  function getSegmentStatus(trailId, task) {
-    const logs = workLogs
-      .filter(l => l.trail_id === trailId && l.task === task && (l.date || "").startsWith(String(CURRENT_YEAR)))
-      .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-
-    if (logs.length === 0) {
-      return { state: "todo", color: "#dc2626", label: "Needs Work", detail: `Not logged in ${CURRENT_YEAR}`, logs };
-    }
-    if (task === "leaves") {
-      const done = logs.some(l => l.season_done);
-      if (done) {
-        return { state: "done", color: "#16a34a", label: "Done for Season", detail: `Finished ${logs[0].date} (${logs.length} passes)`, logs };
-      }
-      return { state: "progress", color: "#d97706", label: `Blown ${logs.length}x`, detail: `Last blown ${logs[0].date}`, logs };
-    }
-    return { state: "done", color: "#16a34a", label: "Completed", detail: `${logs[0].date} • ${logs[0].volunteer || "Crew"}`, logs };
-  }
-
-  function setTask(task) {
-    currentTask = task;
-    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.task === task));
-    document.getElementById("batchToggleBtn").style.display = task === "issues" ? "none" : "inline-block";
-    if (task === "issues" && batchMode) toggleBatchMode();
-    render();
-  }
-
-  function toggleBatchMode() {
-    batchMode = !batchMode;
-    document.getElementById("batchToggleBtn").classList.toggle("active", batchMode);
-    if (!batchMode) selectedSegments.clear();
-    updateBatchBar();
-    render();
-  }
-
-  function toggleSegmentSelection(trailId, event) {
-    if (event) event.stopPropagation();
-    if (selectedSegments.has(trailId)) selectedSegments.delete(trailId);
-    else selectedSegments.add(trailId);
-    updateBatchBar();
-    render();
-  }
-
-  function toggleGroupSelection(groupName, checked) {
-    trails.filter(t => t.group_name === groupName).forEach(t => {
-      if (checked) selectedSegments.add(t.id);
-      else selectedSegments.delete(t.id);
-    });
-    updateBatchBar();
-    render();
-  }
-
-  function clearBatchSelection() {
-    selectedSegments.clear();
-    updateBatchBar();
-    render();
-  }
-
-  function updateBatchBar() {
-    const bar = document.getElementById("batchBar");
-    if (batchMode && selectedSegments.size > 0) {
-      bar.style.display = "flex";
-      document.getElementById("batchCountText").textContent = `${selectedSegments.size} segment${selectedSegments.size > 1 ? "s" : ""} selected`;
-    } else {
-      bar.style.display = "none";
-    }
-  }
-
-  function render() {
-    mapLayers.forEach(l => map.removeLayer(l));
-    mapLayers = [];
-
-    const openIssues = issues.filter(i => !i.resolved);
-    document.getElementById("openIssueCount").textContent = openIssues.length;
-
-    const sidebar = document.getElementById("sidebarContent");
-    sidebar.innerHTML = "";
-
-    if (currentTask === "issues") {
-      renderIssuesView(sidebar, openIssues);
-      return;
-    }
-
-    // Draw trails and group by parent trail name
-    const groups = {};
-    let doneCount = 0;
-
-    trails.forEach(trail => {
-      const status = getSegmentStatus(trail.id, currentTask);
-      if (status.state === "done") doneCount++;
-      const isSelected = selectedSegments.has(trail.id);
-
-      const line = L.polyline(trail.coords, {
-        color: isSelected ? "#2563eb" : status.color,
-        weight: isSelected ? 8 : 6,
-        opacity: 0.88
-      }).addTo(map);
-
-      const fullLabel = trail.segment_name === "Full Trail" ? trail.group_name : `${trail.group_name} — ${trail.segment_name}`;
-      line.bindTooltip(`<strong>${fullLabel}</strong><br>${status.label} (${status.detail})`);
-      line.on("click", () => {
-        if (batchMode) toggleSegmentSelection(trail.id);
-        else openLogModal([trail.id]);
-      });
-      mapLayers.push(line);
-
-      if (!groups[trail.group_name]) groups[trail.group_name] = [];
-      groups[trail.group_name].push({ trail, status });
-    });
-
-    // Also show open issue markers lightly on maintenance tabs for awareness
-    openIssues.forEach(iss => {
-      const marker = L.circleMarker([iss.lat, iss.lng], {
-        radius: 6, color: "#991b1b", fillColor: "#ef4444", fillOpacity: 0.9, weight: 2
-      }).addTo(map);
-      marker.bindTooltip(`⚠️ ${iss.category}: ${iss.description}`);
-      mapLayers.push(marker);
-    });
-
-    document.getElementById("progressStats").textContent = `${doneCount} of ${trails.length} segments complete (${CURRENT_YEAR})`;
-
-    Object.keys(groups).sort().forEach(groupName => {
-      const items = groups[groupName];
-      const groupDone = items.filter(i => i.status.state === "done").length;
-      const allGroupSelected = items.every(i => selectedSegments.has(i.trail.id));
-
-      const card = document.createElement("div");
-      card.className = "group-card";
-
-      const header = document.createElement("div");
-      header.className = "group-header";
-      header.innerHTML = `
-        <div class="group-title-wrap">
-          ${batchMode ? `<input type="checkbox" ${allGroupSelected ? "checked" : ""} onchange="toggleGroupSelection('${groupName.replace(/'/g, "\'")}', this.checked)" />` : ""}
-          <span>${groupName}</span>
-        </div>
-        <span class="group-count">${groupDone}/${items.length} done</span>
+      toolbar.innerHTML = `
+        <span style="font-size:0.82rem;font-weight:600;color:#374151;">${new Date().getFullYear()} Season Progress</span>
+        <button class="btn ${multiSelectMode ? "btn-warn" : "btn-muted"}" onclick="toggleMultiSelect()">
+          ${multiSelectMode ? "✓ Multi-Select Active" : "☑️ Multi-Select"}
+        </button>
       `;
-      card.appendChild(header);
 
-      items.forEach(({ trail, status }) => {
-        const isSel = selectedSegments.has(trail.id);
-        const badgeClass = status.state === "done" ? "badge-done" : status.state === "progress" ? "badge-progress" : "badge-todo";
-        const row = document.createElement("div");
-        row.className = `segment-row ${isSel ? "selected" : ""}`;
-        row.onclick = () => batchMode ? toggleSegmentSelection(trail.id) : openLogModal([trail.id]);
-        row.innerHTML = `
-          <div class="seg-left">
-            ${batchMode ? `<input type="checkbox" ${isSel ? "checked" : ""} onclick="toggleSegmentSelection('${trail.id}', event)" />` : ""}
-            <div>
-              <div class="seg-name">${trail.segment_name}</div>
-              <div class="seg-meta">${status.detail}</div>
-            </div>
-          </div>
-          <span class="badge ${badgeClass}">${status.label}</span>
-        `;
-        card.appendChild(row);
+      const groups = {};
+      trails.forEach(t => {
+        if (!groups[t.group_name]) groups[t.group_name] = [];
+        groups[t.group_name].push(t);
       });
 
-      sidebar.appendChild(card);
-    });
-  }
+      Object.keys(groups).sort().forEach(gName => {
+        const segs = groups[gName];
+        const doneCount = segs.filter(s => getTrailStatus(s.id, currentTab).code === "done").length;
+        const allChecked = segs.every(s => selectedTrailIds.has(s.id));
 
-  // Work Log Modal (Single, Batch, Edit & Delete)
-  function openLogModal(trailIds) {
-    modalTrailIds = trailIds;
-    cancelEditLog();
+        const card = document.createElement("div");
+        card.className = "group-card";
 
-    const taskNames = { brushing: "Spring Brushing", drains: "Drain Work", leaves: "Fall Leaf Blowing" };
-    if (trailIds.length === 1) {
-      const t = trails.find(x => x.id === trailIds[0]);
-      document.getElementById("modalTitle").textContent = t.segment_name === "Full Trail" ? t.group_name : `${t.group_name} — ${t.segment_name}`;
-      document.getElementById("modalSubtitle").textContent = `Task: ${taskNames[currentTask]}`;
-    } else {
-      document.getElementById("modalTitle").textContent = `Batch Log (${trailIds.length} Segments)`;
-      document.getElementById("modalSubtitle").textContent = `Task: ${taskNames[currentTask]}`;
-    }
-
-    document.getElementById("logDate").valueAsDate = new Date();
-    document.getElementById("logVolunteer").value = "";
-    document.getElementById("logNotes").value = "";
-    document.getElementById("leafSeasonDone").checked = false;
-    document.getElementById("leafSeasonBox").style.display = currentTask === "leaves" ? "block" : "none";
-
-    renderModalHistory();
-    document.getElementById("logModal").style.display = "flex";
-  }
-
-  function renderModalHistory() {
-    const histEl = document.getElementById("historyList");
-    if (modalTrailIds.length !== 1) {
-      histEl.innerHTML = "<em>Batch logging applies this entry to all selected trail segments.</em>";
-      return;
-    }
-
-    const trailId = modalTrailIds[0];
-    const logs = workLogs
-      .filter(l => l.trail_id === trailId && l.task === currentTask)
-      .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-
-    if (logs.length === 0) {
-      histEl.innerHTML = "<em>No work logged yet for this task.</em>";
-      return;
-    }
-
-    histEl.innerHTML = `<div style="font-weight:700; margin-bottom:6px; color:#102a43;">Logged History (${logs.length}):</div>` +
-      logs.map(l => {
-        const isEditing = editingLogId === l.id;
-        const finalTag = (currentTask === "leaves" && l.season_done) ? ` <strong style="color:#166534;">[Final Sweep]</strong>` : "";
-        return `
-          <div class="history-item ${isEditing ? "editing" : ""}">
-            <div class="history-text">
-              <strong>${l.date}</strong> • ${l.volunteer || "Crew"}${finalTag}<br>
-              <span>${l.notes || "Completed"}</span>
-            </div>
-            <div class="history-actions">
-              <button type="button" class="btn-mini" title="Edit entry" onclick="startEditLog('${l.id}')">✏️</button>
-              <button type="button" class="btn-mini del" title="Delete entry" onclick="deleteWorkLog('${l.id}')">🗑️</button>
-            </div>
+        const header = document.createElement("div");
+        header.className = "group-header";
+        header.innerHTML = `
+          <div class="group-title">
+            ${multiSelectMode ? `<input type="checkbox" ${allChecked ? "checked" : ""} onchange="toggleGroupSelect('${gName.replace(/'/g, "\\'")}', this.checked)" />` : ""}
+            <span>${gName}</span>
           </div>
+          <span class="group-count">${doneCount}/${segs.length} done</span>
         `;
-      }).join("");
-  }
+        card.appendChild(header);
 
-  function startEditLog(logId) {
-    const log = workLogs.find(l => l.id === logId);
-    if (!log) return;
-    editingLogId = logId;
-    document.getElementById("logDate").value = log.date;
-    document.getElementById("logVolunteer").value = log.volunteer || "";
-    document.getElementById("logNotes").value = log.notes || "";
-    document.getElementById("leafSeasonDone").checked = !!log.season_done;
-    document.getElementById("editBanner").style.display = "flex";
-    document.getElementById("saveLogBtn").textContent = "Update Entry";
-    renderModalHistory();
-  }
+        segs.forEach(seg => {
+          const st = getTrailStatus(seg.id, currentTab);
+          const row = document.createElement("div");
+          row.className = "segment-row";
+          row.innerHTML = `
+            <div class="segment-left">
+              ${multiSelectMode ? `<input type="checkbox" ${selectedTrailIds.has(seg.id) ? "checked" : ""} onclick="event.stopPropagation(); toggleTrailSelect('${seg.id}')" />` : ""}
+              <div>
+                <div class="segment-name">${seg.segment_name}</div>
+                <div class="segment-sub">${st.count > 0 ? `${st.count} log(s) this year` : "Tap to log work"}</div>
+              </div>
+            </div>
+            <span class="status-pill st-${st.code}">${st.label}</span>
+          `;
+          row.onclick = () => {
+            if (multiSelectMode) {
+              toggleTrailSelect(seg.id);
+            } else {
+              openLogModal(seg.id);
+            }
+          };
+          card.appendChild(row);
+        });
 
-  function cancelEditLog() {
-    editingLogId = null;
-    document.getElementById("editBanner").style.display = "none";
-    document.getElementById("saveLogBtn").textContent = "Save Work Log";
-    document.getElementById("logDate").valueAsDate = new Date();
-    document.getElementById("logVolunteer").value = "";
-    document.getElementById("logNotes").value = "";
-    document.getElementById("leafSeasonDone").checked = false;
-    if (modalTrailIds.length === 1) renderModalHistory();
-  }
+        list.appendChild(card);
+      });
+    }
 
-  async function saveWorkLog() {
-    if (!verifyCrewPin()) return;
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll(".tab").forEach(el => {
+        el.classList.toggle("active", el.dataset.tab === tab);
+      });
+      if (tab === "issues") {
+        multiSelectMode = false;
+        selectedTrailIds.clear();
+      }
+      renderAll(false);
+    }
 
-    const date = document.getElementById("logDate").value;
-    const volunteer = document.getElementById("logVolunteer").value.trim() || "Crew";
-    const notes = document.getElementById("logNotes").value.trim();
-    const season_done = currentTask === "leaves" ? document.getElementById("leafSeasonDone").checked : true;
+    function toggleMultiSelect() {
+      multiSelectMode = !multiSelectMode;
+      if (!multiSelectMode) selectedTrailIds.clear();
+      renderAll(false);
+    }
 
-    if (!date) return alert("Please select a date.");
+    function toggleTrailSelect(id) {
+      if (selectedTrailIds.has(id)) selectedTrailIds.delete(id);
+      else selectedTrailIds.add(id);
+      renderAll(false);
+    }
 
-    try {
-      if (editingLogId) {
-        const patch = { date, volunteer, notes, season_done };
-        if (isLive) {
-          await sbFetch(`work_logs?id=eq.${editingLogId}`, { method: "PATCH", body: JSON.stringify(patch) });
-        }
-        const idx = workLogs.findIndex(l => l.id === editingLogId);
-        if (idx !== -1) workLogs[idx] = { ...workLogs[idx], ...patch };
-        cancelEditLog();
+    function toggleGroupSelect(groupName, checked) {
+      trails.filter(t => t.group_name === groupName).forEach(t => {
+        if (checked) selectedTrailIds.add(t.id);
+        else selectedTrailIds.delete(t.id);
+      });
+      renderAll(false);
+    }
+
+    function clearBatchSelection() {
+      selectedTrailIds.clear();
+      renderAll(false);
+    }
+
+    function updateBatchBar() {
+      const bar = document.getElementById("batchBar");
+      if (multiSelectMode && selectedTrailIds.size > 0) {
+        bar.style.display = "flex";
+        document.getElementById("batchCountText").textContent = `${selectedTrailIds.size} segment(s) selected`;
       } else {
-        const newEntries = modalTrailIds.map(tid => ({
-          trail_id: tid,
-          task: currentTask,
-          date,
-          volunteer,
-          notes,
-          season_done
-        }));
-
-        if (isLive) {
-          const inserted = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(newEntries) });
-          workLogs.push(...inserted);
-        } else {
-          newEntries.forEach(e => workLogs.push({ ...e, id: crypto.randomUUID() }));
-        }
+        bar.style.display = "none";
       }
-
-      saveLocalFallback();
-      if (modalTrailIds.length > 1) {
-        closeModal("logModal");
-        clearBatchSelection();
-      } else {
-        renderModalHistory();
-      }
-      render();
-    } catch (err) {
-      alert(`Error saving log: ${err.message}`);
-    }
-  }
-
-  async function deleteWorkLog(logId) {
-    if (!verifyCrewPin()) return;
-    if (!confirm("Delete this work log entry? Trail status will recalculate automatically.")) return;
-
-    try {
-      if (isLive) {
-        await sbFetch(`work_logs?id=eq.${logId}`, { method: "DELETE", prefer: "return=minimal" });
-      }
-      workLogs = workLogs.filter(l => l.id !== logId);
-      if (editingLogId === logId) cancelEditLog();
-      saveLocalFallback();
-      renderModalHistory();
-      render();
-    } catch (err) {
-      alert(`Error deleting log: ${err.message}`);
-    }
-  }
-
-  // Issues View & Modal
-  function renderIssuesView(sidebar, openIssues) {
-    trails.forEach(t => {
-      const line = L.polyline(t.coords, { color: "#64748b", weight: 4, opacity: 0.55 }).addTo(map);
-      mapLayers.push(line);
-    });
-
-    issues.forEach(iss => {
-      const marker = L.circleMarker([iss.lat, iss.lng], {
-        radius: 9,
-        color: iss.resolved ? "#166534" : "#991b1b",
-        fillColor: iss.resolved ? "#22c55e" : "#ef4444",
-        fillOpacity: 0.95,
-        weight: 2
-      }).addTo(map);
-      marker.bindTooltip(`<strong>${iss.category}</strong> (${iss.resolved ? "Cleared" : "Open"})<br>${iss.description}`);
-      marker.on("click", () => openIssueModal(iss.id));
-      mapLayers.push(marker);
-    });
-
-    document.getElementById("progressStats").textContent = `${openIssues.length} open issue${openIssues.length === 1 ? "" : "s"}`;
-
-    const banner = document.createElement("div");
-    banner.className = "issue-banner";
-    banner.innerHTML = `
-      <span style="font-size:0.83rem; font-weight:600; color:#991b1b;">Spot a downed tree or blocked drain?</span>
-      <button class="btn-report" onclick="startPinDrop()">+ Report Issue</button>
-    `;
-    sidebar.appendChild(banner);
-
-    const sorted = [...issues].sort((a, b) => Number(a.resolved) - Number(b.resolved) || (b.date_reported || "").localeCompare(a.date_reported || ""));
-    if (sorted.length === 0) {
-      sidebar.innerHTML += "<p style='font-size:0.85rem; color:#52606d;'>No issues reported yet.</p>";
-      return;
     }
 
-    sorted.forEach(iss => {
-      const tr = trails.find(t => t.id === iss.trail_id);
-      const trailLabel = tr ? (tr.segment_name === "Full Trail" ? tr.group_name : `${tr.group_name} — ${tr.segment_name}`) : "General Park";
-      const card = document.createElement("div");
-      card.className = `issue-card ${iss.resolved ? "resolved" : ""}`;
-      card.onclick = () => openIssueModal(iss.id);
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <strong style="font-size:0.9rem;">${iss.category}</strong>
-          <span class="badge ${iss.resolved ? "badge-done" : "badge-todo"}">${iss.resolved ? "Cleared" : "Open"}</span>
+    function openLogModal(trailId, logToEdit = null) {
+      const t = trails.find(x => x.id === trailId);
+      if (!t) return;
+      document.getElementById("isBatchMode").value = "false";
+      document.getElementById("logTrailId").value = trailId;
+      document.getElementById("editLogId").value = logToEdit ? logToEdit.id : "";
+      document.getElementById("logModalTitle").textContent = `${logToEdit ? "Edit Log" : "Log Work"}: ${t.group_name} - ${t.segment_name}`;
+      document.getElementById("logSubmitBtn").textContent = logToEdit ? "Update Work Log" : "Save Work Log";
+      document.getElementById("logDate").value = logToEdit ? logToEdit.date : todayISO();
+      document.getElementById("logVolunteer").value = logToEdit ? (logToEdit.volunteer || "") : "";
+      document.getElementById("logNotes").value = logToEdit ? (logToEdit.notes || "") : "";
+      document.getElementById("seasonDoneGroup").style.display = currentTab === "leaves" ? "block" : "none";
+      document.getElementById("logSeasonDone").checked = logToEdit ? !!logToEdit.season_done : false;
+
+      renderLogHistory(trailId);
+      document.getElementById("logModalBackdrop").style.display = "flex";
+    }
+
+    function openBatchModal() {
+      document.getElementById("isBatchMode").value = "true";
+      document.getElementById("logTrailId").value = "";
+      document.getElementById("editLogId").value = "";
+      document.getElementById("logModalTitle").textContent = `Batch Log (${selectedTrailIds.size} Segments)`;
+      document.getElementById("logSubmitBtn").textContent = "Save Across All Selected";
+      document.getElementById("logDate").value = todayISO();
+      document.getElementById("logVolunteer").value = "";
+      document.getElementById("logNotes").value = "";
+      document.getElementById("seasonDoneGroup").style.display = currentTab === "leaves" ? "block" : "none";
+      document.getElementById("logSeasonDone").checked = false;
+      document.getElementById("logHistoryBox").innerHTML = "";
+      document.getElementById("logModalBackdrop").style.display = "flex";
+    }
+
+    function renderLogHistory(trailId) {
+      const box = document.getElementById("logHistoryBox");
+      const logs = workLogs.filter(l => l.trail_id === trailId && l.task === currentTab);
+      if (logs.length === 0) {
+        box.innerHTML = `<div style="font-size:0.8rem;color:#6b7280;">No work logged for this task yet.</div>`;
+        return;
+      }
+      box.innerHTML = `<h3>Work History</h3>` + logs.map(l => `
+        <div class="history-item">
+          <div>
+            <b>${l.date}</b> — ${l.volunteer || "Volunteer"}
+            ${l.season_done ? `<span style="color:#065f46;font-weight:700;"> (Final Sweep)</span>` : ""}
+            ${l.notes ? `<div style="color:#4b5563;margin-top:2px;">${l.notes}</div>` : ""}
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="icon-btn" title="Edit" onclick="editWorkLog('${l.id}')">✏️</button>
+            <button type="button" class="icon-btn" title="Delete" onclick="deleteWorkLog('${l.id}')">🗑️</button>
+          </div>
         </div>
-        <div style="font-size:0.82rem; color:#1f2933; margin-bottom:4px;">${iss.description}</div>
-        <div class="seg-meta">${trailLabel} • Reported ${iss.date_reported} by ${iss.reporter || "Volunteer"}</div>
-        ${iss.resolved ? `<div class="seg-meta" style="color:#166534; font-weight:600;">Cleared ${iss.date_cleared || ""} by ${iss.cleared_by || "Crew"}</div>` : ""}
-      `;
-      sidebar.appendChild(card);
-    });
-  }
-
-  function startPinDrop() {
-    pinDropMode = true;
-    document.getElementById("pinDropHint").style.display = "block";
-  }
-
-  function cancelPinDrop() {
-    pinDropMode = false;
-    document.getElementById("pinDropHint").style.display = "none";
-  }
-
-  function openIssueModal(issueId) {
-    editingIssueId = issueId;
-    const sel = document.getElementById("issueTrailSelect");
-    sel.innerHTML = `<option value="">-- Select Trail Segment --</option>` +
-      trails.map(t => `<option value="${t.id}">${t.segment_name === "Full Trail" ? t.group_name : `${t.group_name} — ${t.segment_name}`}</option>`).join("");
-
-    if (issueId) {
-      const iss = issues.find(i => i.id === issueId);
-      document.getElementById("issueModalTitle").textContent = "Update / Clear Trail Issue";
-      document.getElementById("issueCoordsText").textContent = `GPS: ${iss.lat}, ${iss.lng}`;
-      document.getElementById("issueCategory").value = iss.category;
-      sel.value = iss.trail_id || "";
-      document.getElementById("issueDesc").value = iss.description;
-      document.getElementById("issueReporter").value = iss.reporter || "";
-      document.getElementById("issueDateReported").value = iss.date_reported;
-      document.getElementById("resolveSection").style.display = "block";
-      document.getElementById("issueResolvedCheck").checked = !!iss.resolved;
-      document.getElementById("issueClearedBy").value = iss.cleared_by || "";
-      document.getElementById("issueDateCleared").value = iss.date_cleared || new Date().toISOString().slice(0, 10);
-      document.getElementById("deleteIssueBtn").style.display = "inline-block";
-      toggleResolveInputs();
-    } else {
-      document.getElementById("issueModalTitle").textContent = "Report Trail Issue";
-      document.getElementById("issueCoordsText").textContent = `Pinned GPS: ${pendingIssueCoords.lat}, ${pendingIssueCoords.lng}`;
-      document.getElementById("issueCategory").value = "Fallen Tree";
-      sel.value = "";
-      document.getElementById("issueDesc").value = "";
-      document.getElementById("issueReporter").value = "";
-      document.getElementById("issueDateReported").valueAsDate = new Date();
-      document.getElementById("resolveSection").style.display = "none";
-      document.getElementById("issueResolvedCheck").checked = false;
-      document.getElementById("deleteIssueBtn").style.display = "none";
+      `).join("");
     }
-    document.getElementById("issueModal").style.display = "flex";
-  }
 
-  function toggleResolveInputs() {
-    const checked = document.getElementById("issueResolvedCheck").checked;
-    document.getElementById("resolveDetails").style.display = checked ? "flex" : "none";
-  }
+    function editWorkLog(logId) {
+      const log = workLogs.find(l => String(l.id) === String(logId));
+      if (log) openLogModal(log.trail_id, log);
+    }
 
-  async function saveIssue() {
-    if (!verifyCrewPin()) return;
+    async function deleteWorkLog(logId) {
+      if (!checkPin()) return;
+      if (!confirm("Delete this work log entry?")) return;
+      const target = workLogs.find(l => String(l.id) === String(logId));
+      const t = target ? trails.find(x => x.id === target.trail_id) : null;
+      const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : (target?.trail_id || "Trail");
 
-    const description = document.getElementById("issueDesc").value.trim();
-    if (!description) return alert("Please enter a short description of the issue.");
-
-    const resolved = document.getElementById("issueResolvedCheck").checked;
-    const payload = {
-      category: document.getElementById("issueCategory").value,
-      trail_id: document.getElementById("issueTrailSelect").value || null,
-      description,
-      reporter: document.getElementById("issueReporter").value.trim() || "Volunteer",
-      date_reported: document.getElementById("issueDateReported").value || new Date().toISOString().slice(0, 10),
-      resolved,
-      cleared_by: resolved ? (document.getElementById("issueClearedBy").value.trim() || "Crew") : null,
-      date_cleared: resolved ? (document.getElementById("issueDateCleared").value || new Date().toISOString().slice(0, 10)) : null
-    };
-
-    try {
-      if (editingIssueId) {
+      try {
         if (isLive) {
-          await sbFetch(`issues?id=eq.${editingIssueId}`, { method: "PATCH", body: JSON.stringify(payload) });
+          await sbFetch(`work_logs?id=eq.${logId}`, { method: "DELETE" });
         }
-        const idx = issues.findIndex(i => i.id === editingIssueId);
-        if (idx !== -1) issues[idx] = { ...issues[idx], ...payload };
-      } else {
-        const newIss = { ...payload, lat: pendingIssueCoords.lat, lng: pendingIssueCoords.lng };
-        if (isLive) {
-          const inserted = await sbFetch("issues", { method: "POST", body: JSON.stringify([newIss]) });
-          issues.push(...inserted);
+        workLogs = workLogs.filter(l => String(l.id) !== String(logId));
+        saveLocalState();
+        if (target) {
+          renderLogHistory(target.trail_id);
+          sendAdminNotification(
+            "Work Log Deleted",
+            `🗑️ Deleted ${taskLabel(target.task)} log on ${trailLabel} (${target.date} by ${target.volunteer || "Volunteer"})`,
+            "wastebasket"
+          );
+        }
+        renderAll(false);
+      } catch (err) {
+        alert("Failed to delete log: " + err.message);
+      }
+    }
+
+    function taskLabel(t) {
+      if (t === "brushing") return "Spring Brushing";
+      if (t === "drains") return "Drain Work";
+      if (t === "leaves") return "Leaf Blowing";
+      return t;
+    }
+
+    async function saveWorkLog(e) {
+      e.preventDefault();
+      if (!checkPin()) return;
+
+      const isBatch = document.getElementById("isBatchMode").value === "true";
+      const editId = document.getElementById("editLogId").value;
+      const date = document.getElementById("logDate").value;
+      const volunteer = document.getElementById("logVolunteer").value.trim();
+      const notes = document.getElementById("logNotes").value.trim();
+      const season_done = currentTab === "leaves" ? document.getElementById("logSeasonDone").checked : false;
+
+      try {
+        if (isBatch) {
+          const ids = Array.from(selectedTrailIds);
+          const payloads = ids.map(id => ({
+            trail_id: id,
+            task: currentTab,
+            date,
+            volunteer,
+            notes,
+            season_done
+          }));
+          if (isLive) {
+            const inserted = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(payloads) });
+            workLogs = [...inserted, ...workLogs];
+          } else {
+            payloads.forEach(p => workLogs.unshift({ id: crypto.randomUUID(), ...p }));
+          }
+          saveLocalState();
+          sendAdminNotification(
+            "Batch Work Day Logged",
+            `📋 ${volunteer} batch-logged ${taskLabel(currentTab)} across ${ids.length} segments (${date})${notes ? ` — "${notes}"` : ""}`,
+            "clipboard"
+          );
+          clearBatchSelection();
+          closeModal("logModalBackdrop");
+          renderAll(false);
+          return;
+        }
+
+        const trail_id = document.getElementById("logTrailId").value;
+        const t = trails.find(x => x.id === trail_id);
+        const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : trail_id;
+
+        if (editId) {
+          const patch = { date, volunteer, notes, season_done };
+          if (isLive) {
+            await sbFetch(`work_logs?id=eq.${editId}`, { method: "PATCH", body: JSON.stringify(patch) });
+          }
+          workLogs = workLogs.map(l => String(l.id) === String(editId) ? { ...l, ...patch } : l);
+          saveLocalState();
+          sendAdminNotification(
+            "Work Log Edited",
+            `✏️ ${volunteer} updated ${taskLabel(currentTab)} on ${trailLabel} (${date})${notes ? ` — "${notes}"` : ""}`,
+            "pencil2"
+          );
         } else {
-          issues.push({ ...newIss, id: crypto.randomUUID() });
+          const payload = { trail_id, task: currentTab, date, volunteer, notes, season_done };
+          if (isLive) {
+            const [inserted] = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(payload) });
+            workLogs.unshift(inserted);
+          } else {
+            workLogs.unshift({ id: crypto.randomUUID(), ...payload });
+          }
+          saveLocalState();
+          sendAdminNotification(
+            "Trail Work Logged",
+            `✅ ${volunteer} logged ${taskLabel(currentTab)} on ${trailLabel} (${date})${notes ? ` — "${notes}"` : ""}`,
+            "white_check_mark"
+          );
         }
+
+        closeModal("logModalBackdrop");
+        renderAll(false);
+      } catch (err) {
+        alert("Error saving work log: " + err.message);
       }
-      saveLocalFallback();
-      closeModal("issueModal");
-      render();
-    } catch (err) {
-      alert(`Error saving issue: ${err.message}`);
-    }
-  }
-
-  async function deleteCurrentIssue() {
-    if (!editingIssueId || !verifyCrewPin()) return;
-    if (!confirm("Permanently delete this issue report?")) return;
-
-    try {
-      if (isLive) {
-        await sbFetch(`issues?id=eq.${editingIssueId}`, { method: "DELETE", prefer: "return=minimal" });
-      }
-      issues = issues.filter(i => i.id !== editingIssueId);
-      saveLocalFallback();
-      closeModal("issueModal");
-      render();
-    } catch (err) {
-      alert(`Error deleting issue: ${err.message}`);
-    }
-  }
-
-  // Sync Modal
-  function openSyncModal() {
-    document.getElementById("cfgUrl").value = activeUrl || localStorage.getItem("pvca_sb_url") || "";
-    document.getElementById("cfgKey").value = activeKey || localStorage.getItem("pvca_sb_key") || "";
-    document.getElementById("cfgPin").value = activePin || localStorage.getItem("pvca_sb_pin") || "";
-    document.getElementById("syncErrorBox").style.display = "none";
-    document.getElementById("syncModal").style.display = "flex";
-  }
-
-  async function connectFromModal() {
-    const url = cleanSupabaseUrl(document.getElementById("cfgUrl").value);
-    const key = document.getElementById("cfgKey").value.trim();
-    const pin = document.getElementById("cfgPin").value.trim();
-    const errBox = document.getElementById("syncErrorBox");
-
-    if (!url || !key) {
-      errBox.textContent = "Please enter both Project URL and Publishable Key.";
-      errBox.style.display = "block";
-      return;
     }
 
-    activeUrl = url;
-    activeKey = key;
-    activePin = pin;
-
-    try {
-      await loadFromSupabase();
-      isLive = true;
-      localStorage.setItem("pvca_sb_url", url);
-      localStorage.setItem("pvca_sb_key", key);
-      localStorage.setItem("pvca_sb_pin", pin);
-      showError("");
-      updateSyncBadge();
-      fitMapToTrails();
-      render();
-      closeModal("syncModal");
-    } catch (err) {
-      isLive = false;
-      updateSyncBadge();
-      errBox.textContent = err.message;
-      errBox.style.display = "block";
+    // Issues workflow
+    function startPinDrop() {
+      pinDropMode = true;
+      document.getElementById("pinDropBanner").style.display = "block";
+      map.getContainer().style.cursor = "crosshair";
     }
-  }
 
-  function closeModal(id) {
-    document.getElementById(id).style.display = "none";
-  }
+    function cancelPinDrop() {
+      pinDropMode = false;
+      document.getElementById("pinDropBanner").style.display = "none";
+      map.getContainer().style.cursor = "";
+    }
 
-  // CSV Export for reporting
-  function exportCSV() {
-    const rows = [["Date", "Trail", "Segment", "Task", "Volunteer", "Season_Done", "Notes"]];
-    workLogs.forEach(l => {
-      const t = trails.find(x => x.id === l.trail_id) || { group_name: l.trail_id, segment_name: "" };
-      rows.push([
-        l.date,
-        `"${(t.group_name || "").replace(/"/g, '""')}"`,
-        `"${(t.segment_name || "").replace(/"/g, '""')}"`,
-        l.task,
-        `"${(l.volunteer || "").replace(/"/g, '""')}"`,
-        l.season_done ? "Yes" : "No",
-        `"${(l.notes || "").replace(/"/g, '""')}"`
-      ]);
+    map.on("click", (e) => {
+      if (!pinDropMode) return;
+      cancelPinDrop();
+      openIssueModal(null, e.latlng.lat, e.latlng.lng);
     });
-    const csv = rows.map(r => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `pvca-trail-maintenance-${CURRENT_YEAR}.csv`;
-    a.click();
-  }
 
-  initApp();
-</script>
+    function openIssueModal(existingIssue = null, lat = null, lng = null) {
+      const sel = document.getElementById("issueTrailSelect");
+      sel.innerHTML = `<option value="">-- General / Unassigned --</option>` +
+        trails.map(t => `<option value="${t.id}">${t.group_name} - ${t.segment_name}</option>`).join("");
+
+      if (existingIssue) {
+        document.getElementById("issueModalTitle").textContent = "Update / Clear Trail Issue";
+        document.getElementById("issueId").value = existingIssue.id;
+        document.getElementById("issueLat").value = existingIssue.lat;
+        document.getElementById("issueLng").value = existingIssue.lng;
+        document.getElementById("issueCategory").value = existingIssue.category;
+        document.getElementById("issueTrailSelect").value = existingIssue.trail_id || "";
+        document.getElementById("issueDesc").value = existingIssue.description;
+        document.getElementById("issueReporter").value = existingIssue.reporter || "";
+        document.getElementById("issueDate").value = existingIssue.date_reported;
+        document.getElementById("issueResolveSection").style.display = "block";
+        document.getElementById("issueResolvedCheck").checked = !!existingIssue.resolved;
+        document.getElementById("issueClearedBy").value = existingIssue.cleared_by || "";
+        document.getElementById("issueDateCleared").value = existingIssue.date_cleared || todayISO();
+        document.getElementById("deleteIssueBtn").style.display = "inline-flex";
+        toggleClearedFields();
+      } else {
+        document.getElementById("issueModalTitle").textContent = "Report Trail Issue";
+        document.getElementById("issueId").value = "";
+        document.getElementById("issueLat").value = lat;
+        document.getElementById("issueLng").value = lng;
+        document.getElementById("issueCategory").value = "Fallen Tree";
+        document.getElementById("issueTrailSelect").value = "";
+        document.getElementById("issueDesc").value = "";
+        document.getElementById("issueReporter").value = "";
+        document.getElementById("issueDate").value = todayISO();
+        document.getElementById("issueResolveSection").style.display = "none";
+        document.getElementById("issueResolvedCheck").checked = false;
+        document.getElementById("deleteIssueBtn").style.display = "none";
+      }
+      document.getElementById("issueModalBackdrop").style.display = "flex";
+    }
+
+    function toggleClearedFields() {
+      const checked = document.getElementById("issueResolvedCheck").checked;
+      document.getElementById("clearedFields").style.display = checked ? "block" : "none";
+    }
+
+    async function saveIssue(e) {
+      e.preventDefault();
+      if (!checkPin()) return;
+
+      const id = document.getElementById("issueId").value;
+      const lat = parseFloat(document.getElementById("issueLat").value);
+      const lng = parseFloat(document.getElementById("issueLng").value);
+      const category = document.getElementById("issueCategory").value;
+      const trail_id = document.getElementById("issueTrailSelect").value || null;
+      const description = document.getElementById("issueDesc").value.trim();
+      const reporter = document.getElementById("issueReporter").value.trim();
+      const date_reported = document.getElementById("issueDate").value;
+      const resolved = document.getElementById("issueResolvedCheck").checked;
+      const cleared_by = resolved ? document.getElementById("issueClearedBy").value.trim() : null;
+      const date_cleared = resolved ? document.getElementById("issueDateCleared").value : null;
+
+      const t = trails.find(x => x.id === trail_id);
+      const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : "General Park Area";
+
+      try {
+        const payload = { lat, lng, category, trail_id, description, reporter, date_reported, resolved, cleared_by, date_cleared };
+        if (id) {
+          const prev = issues.find(x => String(x.id) === String(id));
+          if (isLive) {
+            await sbFetch(`issues?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+          }
+          issues = issues.map(i => String(i.id) === String(id) ? { ...i, ...payload } : i);
+          saveLocalState();
+          if (resolved && prev && !prev.resolved) {
+            sendAdminNotification(
+              "Trail Issue Cleared",
+              `🪚 Issue Cleared [${category}] on ${trailLabel} by ${cleared_by || "Crew"}: "${description}"`,
+              "heavy_check_mark"
+            );
+          } else {
+            sendAdminNotification(
+              "Trail Issue Updated",
+              `✏️ Updated [${category}] on ${trailLabel}: "${description}"`,
+              "pencil2"
+            );
+          }
+        } else {
+          if (isLive) {
+            const [inserted] = await sbFetch("issues", { method: "POST", body: JSON.stringify(payload) });
+            issues.unshift(inserted);
+          } else {
+            issues.unshift({ id: crypto.randomUUID(), ...payload });
+          }
+          saveLocalState();
+          sendAdminNotification(
+            "New Trail Issue Reported",
+            `⚠️ New Issue [${category}] on ${trailLabel}: "${description}" (reported by ${reporter})`,
+            "warning"
+          );
+        }
+        closeModal("issueModalBackdrop");
+        renderAll(false);
+      } catch (err) {
+        alert("Error saving issue: " + err.message);
+      }
+    }
+
+    async function deleteCurrentIssue() {
+      if (!checkPin()) return;
+      const id = document.getElementById("issueId").value;
+      if (!id || !confirm("Delete this issue report permanently?")) return;
+      const target = issues.find(i => String(i.id) === String(id));
+      try {
+        if (isLive) {
+          await sbFetch(`issues?id=eq.${id}`, { method: "DELETE" });
+        }
+        issues = issues.filter(i => String(i.id) !== String(id));
+        saveLocalState();
+        if (target) {
+          sendAdminNotification(
+            "Trail Issue Deleted",
+            `🗑️ Deleted [${target.category}] issue: "${target.description}"`,
+            "wastebasket"
+          );
+        }
+        closeModal("issueModalBackdrop");
+        renderAll(false);
+      } catch (err) {
+        alert("Failed to delete issue: " + err.message);
+      }
+    }
+
+    // GeoJSON Upload
+    document.getElementById("geojsonInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (!checkPin()) { e.target.value = ""; return; }
+
+      try {
+        const text = await file.text();
+        const geo = JSON.parse(text);
+        const features = geo.type === "FeatureCollection" ? geo.features : [geo];
+        const parsedTrails = [];
+
+        features.forEach((f, idx) => {
+          if (!f.geometry) return;
+          const props = f.properties || {};
+          const rawName = props.name || props.title || props.trail_name || props.NAME || `Trail ${idx + 1}`;
+          const { group_name, segment_name } = splitTrailName(rawName);
+          const baseId = `${group_name}-${segment_name}-${idx}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+          if (f.geometry.type === "LineString") {
+            const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
+            parsedTrails.push({ id: baseId, group_name, segment_name, coords });
+          } else if (f.geometry.type === "MultiLineString") {
+            f.geometry.coordinates.forEach((line, subIdx) => {
+              const coords = line.map(c => [c[1], c[0]]);
+              parsedTrails.push({
+                id: `${baseId}-p${subIdx + 1}`,
+                group_name,
+                segment_name: f.geometry.coordinates.length > 1 ? `${segment_name} (Part ${subIdx + 1})` : segment_name,
+                coords
+              });
+            });
+          }
+        });
+
+        if (parsedTrails.length === 0) {
+          alert("No LineString or MultiLineString trail features found in that GeoJSON file.");
+          return;
+        }
+
+        if (isLive) {
+          await sbFetch("trails?id=neq.**none**", { method: "DELETE" });
+          await sbFetch("trails", { method: "POST", body: JSON.stringify(parsedTrails) });
+        }
+
+        trails = parsedTrails;
+        saveLocalState();
+        renderAll(true);
+        alert(`Loaded ${parsedTrails.length} trail segments successfully!`);
+      } catch (err) {
+        alert("GeoJSON upload failed: " + err.message);
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    // CSV Export
+    function exportCSV() {
+      const rows = [["Date", "Task", "Trail Group", "Segment", "Volunteer", "Final Sweep", "Notes"]];
+      workLogs.forEach(l => {
+        const t = trails.find(x => x.id === l.trail_id);
+        rows.push([
+          l.date,
+          taskLabel(l.task),
+          t ? t.group_name : l.trail_id,
+          t ? t.segment_name : "",
+          l.volunteer || "",
+          l.season_done ? "Yes" : "No",
+          (l.notes || "").replace(/"/g, '""')
+        ]);
+      });
+      const csv = rows.map(r => r.map(v => `"${v}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `pvca-trail-logs-${todayISO()}.csv`;
+      a.click();
+    }
+
+    // DB Modal
+    function openDbModal() {
+      document.getElementById("cfgUrl").value = activeUrl;
+      document.getElementById("cfgKey").value = activeKey;
+      document.getElementById("cfgPin").value = activePin;
+      document.getElementById("cfgNtfy").value = activeNtfy;
+      document.getElementById("dbModalError").style.display = "none";
+      document.getElementById("dbModalBackdrop").style.display = "flex";
+    }
+
+    async function saveDbConfig() {
+      const errBox = document.getElementById("dbModalError");
+      errBox.style.display = "none";
+      activeUrl = cleanUrl(document.getElementById("cfgUrl").value);
+      activeKey = document.getElementById("cfgKey").value.trim();
+      activePin = document.getElementById("cfgPin").value.trim();
+      activeNtfy = document.getElementById("cfgNtfy").value.trim();
+
+      localStorage.setItem("pvca_sb_url", activeUrl);
+      localStorage.setItem("pvca_sb_key", activeKey);
+      localStorage.setItem("pvca_crew_pin", activePin);
+      localStorage.setItem("pvca_ntfy_topic", activeNtfy);
+
+      try {
+        await syncFromSupabase();
+        closeModal("dbModalBackdrop");
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = "block";
+      }
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).style.display = "none";
+    }
+
+    // Seasonal tab selection based on current month
+    function getSeasonalTab() {
+      const month = new Date().getMonth(); // 0 = January
+      if (month >= 4 && month <= 7) return "brushing"; // Mar–Jul
+      if (month >= 1 && month <= 3) return "drains";   // Jan–Mar
+      if (month >= 8 && month <= 12) return "leaves";  // Sep–Dec
+      return "brushing"; // Apr–Dec fallback
+    }
+
+    switchTab(getSeasonalTab());
+
+    initApp();
+  </script>
 </body>
 </html>
