@@ -58,7 +58,7 @@
       background: #fef3c7;
       color: #92400e;
     }
-    .sync-pill.live { background: #d1fae5; color: #065f46; }
+    .sync-pill.live { background: #d1fae5; color: #065f46; display:none; }
 
     #errorBanner {
       display: none;
@@ -93,6 +93,8 @@
       white-space: nowrap;
     }
     .tab.active { color: #1b4332; border-bottom-color: #2d6a4f; background: #f0fdf4; }
+    .tab.active[data-tab="drains"] { color: #1e40af; border-bottom-color: #3b82f6; background: #eff6ff; }
+    .tab.active[data-tab="leaves"] { color: #9a3412; border-bottom-color: #f97316; background: #fff7ed; }
     .badge {
       display: inline-block;
       background: #dc2626;
@@ -110,6 +112,16 @@
       position: relative;
     }
     #map { flex: 1.25; height: 100%; z-index: 1; }
+    #map.map-drains::after,
+    #map.map-leaves::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 450;
+      pointer-events: none;
+    }
+    #map.map-drains::after { background: rgba(59, 130, 246, 0.12); }
+    #map.map-leaves::after { background: rgba(249, 115, 22, 0.12); }
     .sidebar {
       flex: 1;
       max-width: 460px;
@@ -326,9 +338,12 @@
   <header>
     <h1>🌲 PVCA Trail Tracker</h1>
     <div class="header-actions">
-      <span id="syncStatus" class="sync-pill" onclick="openDbModal()">⚠️ Local Mode</span>
-      <label class="btn btn-light" style="cursor:pointer;">
-        📂 Load GeoJSON
+      <span id="syncStatus" class="sync-pill">⚠️ Local Mode</span>
+      <button class="btn btn-light" id="adminLoginBtn" onclick="openAdminLogin()">🔐 Admin Login</button>
+      <button class="btn btn-light" id="adminSettingsBtn" style="display:none;" onclick="openDbModal()">⚙️ Admin Settings</button>
+      <button class="btn btn-muted" id="adminLogoutBtn" style="display:none;" onclick="signOutAdmin()">Sign Out</button>
+      <label class="btn btn-light" id="geojsonAction" style="display:none;cursor:pointer;" title="Add new trails only; existing trails and work logs are preserved.">
+        📂 Add GeoJSON
         <input type="file" id="geojsonInput" accept=".json,.geojson" style="display:none;" />
       </label>
       <button class="btn btn-light" onclick="exportCSV()">📥 Export CSV</button>
@@ -378,14 +393,21 @@
           <input type="text" id="logVolunteer" placeholder="e.g., Chris M., Sarah K." required />
         </div>
         <div class="form-group">
+          <label for="logHours">Hours (optional)</label>
+          <input type="number" id="logHours" min="0" step="any" placeholder="e.g., 2.5" />
+        </div>
+        <div class="form-group">
           <label for="logNotes">Notes (optional)</label>
           <textarea id="logNotes" rows="2" placeholder="Cleared blackberry overhang, cleaned 2 culverts..."></textarea>
         </div>
         <div class="form-group" id="seasonDoneGroup" style="display:none;">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
             <input type="checkbox" id="logSeasonDone" style="width:auto;" />
-            Final leaf-blowing sweep for the season (marks Green)
+            Final work on this trail/task for the season
           </label>
+          <div style="font-size:0.75rem;color:#6b7280;margin:4px 0 0 26px;">
+            Marks this task complete and green on the map when checked.
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-muted" onclick="closeModal('logModalBackdrop')">Cancel</button>
@@ -459,12 +481,37 @@
     </div>
   </div>
 
+  <!-- Admin Sign-In Modal -->
+  <div class="modal-backdrop" id="adminLoginBackdrop">
+    <div class="modal">
+      <h2>🔐 Admin Sign In</h2>
+      <p style="font-size:0.8rem;color:#4b5563;margin-bottom:10px;">
+        Sign in with the Supabase account assigned the admin role.
+      </p>
+      <form id="adminLoginForm" onsubmit="signInAdmin(event)">
+        <div class="form-group">
+          <label for="adminEmail">Admin email</label>
+          <input type="email" id="adminEmail" autocomplete="username" required />
+        </div>
+        <div class="form-group">
+          <label for="adminPassword">Password</label>
+          <input type="password" id="adminPassword" autocomplete="current-password" required />
+        </div>
+        <div id="adminLoginError" style="color:#dc2626;font-size:0.8rem;margin-bottom:8px;display:none;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-muted" onclick="closeModal('adminLoginBackdrop')">Cancel</button>
+          <button type="submit" class="btn btn-accent" id="adminLoginSubmit">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Supabase Config Modal -->
   <div class="modal-backdrop" id="dbModalBackdrop">
     <div class="modal">
       <h2>☁️ Supabase Live Sync</h2>
       <p style="font-size:0.8rem;color:#4b5563;margin-bottom:10px;">
-        Pre-fill the <code>VOLUNTEER CREW CONFIGURATION</code> block at the top of <code>index.html</code> before hosting on GitHub Pages so volunteers connect automatically.
+        Changes are stored in this browser. Only an authenticated Supabase admin can edit these settings.
       </p>
       <div class="form-group">
         <label for="cfgUrl">Supabase Project URL</label>
@@ -492,7 +539,7 @@
 
   <script>
     // =========================================================================
-    // VOLUNTEER CREW CONFIGURATION (Paste your values here before GitHub upload)
+    // VOLUNTEER CREW CONFIGURATION (Paste your values here before GitHub upload) should move this into its own script file
     // =========================================================================
 	  const SUPABASE_URL = "https://kohyjksfbvxkcudrnqre.supabase.co";
   	const SUPABASE_KEY = "sb_publishable_4MJGzcqSz77Ql97uZaK2uQ_PymeQ71_";
@@ -500,12 +547,13 @@
     const NTFY_TOPIC   = "pvca-trail-admin-jp-alerts"; // Optional: e.g., "pvca-admin-98296-trails"
     // =========================================================================
 
-    let activeUrl  = cleanUrl(SUPABASE_URL || localStorage.getItem("pvca_sb_url") || "");
-    let activeKey  = (SUPABASE_KEY || localStorage.getItem("pvca_sb_key") || "").trim();
-    let activePin  = (CREW_PIN || localStorage.getItem("pvca_crew_pin") || "").trim();
-    let activeNtfy = (NTFY_TOPIC || localStorage.getItem("pvca_ntfy_topic") || "").trim();
+    let activeUrl  = cleanUrl(localStorage.getItem("pvca_sb_url") !== null ? localStorage.getItem("pvca_sb_url") : SUPABASE_URL);
+    let activeKey  = (localStorage.getItem("pvca_sb_key") !== null ? localStorage.getItem("pvca_sb_key") : SUPABASE_KEY).trim();
+    let activePin  = (localStorage.getItem("pvca_crew_pin") !== null ? localStorage.getItem("pvca_crew_pin") : CREW_PIN).trim();
+    let activeNtfy = (localStorage.getItem("pvca_ntfy_topic") !== null ? localStorage.getItem("pvca_ntfy_topic") : NTFY_TOPIC).trim();
 
     let isLive = false;
+    let adminSession = null;
     let currentTab = "brushing";
     let multiSelectMode = false;
     let selectedTrailIds = new Set();
@@ -513,6 +561,7 @@
     let pinVerified = false;
 
     let trails = [];
+    let liveTrails = null;
     let workLogs = [];
     let issues = [];
 
@@ -544,6 +593,64 @@
       return { group_name: clean, segment_name: "Full Trail" };
     }
 
+    function normalizeStoredTrail(trail) {
+      const parsed = splitTrailName(
+        trail.segment_name === "Full Trail"
+          ? trail.group_name
+          : `${trail.group_name} - ${trail.segment_name}`
+      );
+      return { ...trail, group_name: parsed.group_name, segment_name: parsed.segment_name };
+    }
+
+    function trailIdentityKey(trail) {
+      const normalize = value => String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+      return `${normalize(trail.group_name)}\u0000${normalize(trail.segment_name)}`;
+    }
+
+    function createImportedTrailId(trail, usedIds) {
+      const sourceId = String(trail.source_id || "").trim();
+      const nameSlug = `${trail.group_name}-${trail.segment_name}`
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const baseId = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(sourceId)
+        ? sourceId
+        : (nameSlug || "trail");
+      let id = baseId;
+      let suffix = 2;
+      while (usedIds.has(id)) {
+        id = `${baseId}-${suffix++}`;
+      }
+      usedIds.add(id);
+      return id;
+    }
+
+    function prepareNewTrails(parsedTrails, existingTrails) {
+      const knownKeys = new Set(existingTrails.map(trailIdentityKey));
+      const usedIds = new Set(existingTrails.map(trail => String(trail.id)));
+      const newTrails = [];
+      let skipped = 0;
+
+      parsedTrails.forEach(trail => {
+        const key = trailIdentityKey(trail);
+        if (knownKeys.has(key)) {
+          skipped++;
+          return;
+        }
+        knownKeys.add(key);
+        newTrails.push({
+          id: createImportedTrailId(trail, usedIds),
+          group_name: trail.group_name,
+          segment_name: trail.segment_name,
+          coords: trail.coords
+        });
+      });
+
+      return { newTrails, skipped };
+    }
+
     function todayISO() {
       const d = new Date();
       return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split("T")[0];
@@ -572,15 +679,162 @@
       }
     }
 
+    function isAdminUser(user) {
+      return user && user.app_metadata && user.app_metadata.role === "admin";
+    }
+
+    function saveAdminSession() {
+      if (adminSession) sessionStorage.setItem("pvca_admin_session", JSON.stringify(adminSession));
+      else sessionStorage.removeItem("pvca_admin_session");
+    }
+
+    function updateAdminControls() {
+      const signedIn = !!(adminSession && isAdminUser(adminSession.user));
+      document.getElementById("adminLoginBtn").style.display = signedIn ? "none" : "inline-flex";
+      document.getElementById("adminSettingsBtn").style.display = signedIn ? "inline-flex" : "none";
+      document.getElementById("adminLogoutBtn").style.display = signedIn ? "inline-flex" : "none";
+      document.getElementById("geojsonAction").style.display = signedIn ? "inline-flex" : "none";
+    }
+
+    function clearAdminSession() {
+      adminSession = null;
+      saveAdminSession();
+      updateAdminControls();
+    }
+
+    async function authFetch(path, options = {}) {
+      const headers = { "apikey": activeKey };
+      if (options.token) headers.Authorization = `Bearer ${options.token}`;
+      if (options.body) headers["Content-Type"] = "application/json";
+      const res = await fetch(`${activeUrl}/auth/v1/${path}`, {
+        method: options.method || "GET",
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+      let data = {};
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok) {
+        throw new Error(data.msg || data.message || data.error_description || `Supabase Auth (${res.status}): ${res.statusText}`);
+      }
+      return data;
+    }
+
+    function setAdminSession(session) {
+      adminSession = {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        expires_at: Math.floor(Date.now() / 1000) + (session.expires_in || 3600),
+        user: session.user,
+        project_url: activeUrl
+      };
+      saveAdminSession();
+      updateAdminControls();
+    }
+
+    async function refreshAdminSession() {
+      if (!adminSession || !adminSession.refresh_token) throw new Error("Please sign in as an admin.");
+      const refreshed = await authFetch("token?grant_type=refresh_token", {
+        method: "POST",
+        body: { refresh_token: adminSession.refresh_token }
+      });
+      setAdminSession(refreshed);
+    }
+
+    async function getAdminAccessToken() {
+      if (!adminSession || adminSession.project_url !== activeUrl) {
+        throw new Error("Please sign in as an admin.");
+      }
+      if (adminSession.expires_at <= Math.floor(Date.now() / 1000) + 60) {
+        await refreshAdminSession();
+      }
+      if (!isAdminUser(adminSession.user)) {
+        clearAdminSession();
+        throw new Error("This Supabase account does not have the admin role.");
+      }
+      return adminSession.access_token;
+    }
+
+    async function restoreAdminSession() {
+      const stored = sessionStorage.getItem("pvca_admin_session");
+      if (!stored) return;
+      try {
+        adminSession = JSON.parse(stored);
+        if (!adminSession || adminSession.project_url !== activeUrl) {
+          clearAdminSession();
+          return;
+        }
+        if (adminSession.expires_at <= Math.floor(Date.now() / 1000) + 60) {
+          await refreshAdminSession();
+        }
+        const user = await authFetch("user", { token: adminSession.access_token });
+        if (!isAdminUser(user)) throw new Error("This Supabase account does not have the admin role.");
+        adminSession.user = user;
+        saveAdminSession();
+        updateAdminControls();
+      } catch (err) {
+        clearAdminSession();
+        console.warn("Admin session could not be restored:", err.message);
+      }
+    }
+
+    function openAdminLogin(message = "") {
+      const errorBox = document.getElementById("adminLoginError");
+      errorBox.textContent = message;
+      errorBox.style.display = message ? "block" : "none";
+      document.getElementById("adminLoginBackdrop").style.display = "flex";
+    }
+
+    async function signInAdmin(event) {
+      event.preventDefault();
+      const errorBox = document.getElementById("adminLoginError");
+      const submitButton = document.getElementById("adminLoginSubmit");
+      errorBox.style.display = "none";
+      submitButton.disabled = true;
+      try {
+        const session = await authFetch("token?grant_type=password", {
+          method: "POST",
+          body: {
+            email: document.getElementById("adminEmail").value.trim(),
+            password: document.getElementById("adminPassword").value
+          }
+        });
+        if (!isAdminUser(session.user)) {
+          throw new Error("This Supabase account does not have the admin role.");
+        }
+        setAdminSession(session);
+        document.getElementById("adminPassword").value = "";
+        closeModal("adminLoginBackdrop");
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = "block";
+      } finally {
+        submitButton.disabled = false;
+      }
+    }
+
+    async function signOutAdmin() {
+      const token = adminSession && adminSession.access_token;
+      clearAdminSession();
+      if (token) {
+        try {
+          await authFetch("logout", { method: "POST", token });
+        } catch (err) {
+          console.warn("Admin sign-out could not be completed on Supabase:", err.message);
+        }
+      }
+    }
+
     async function sbFetch(path, options = {}) {
+      const { adminOnly = false, prefer = "return=representation", ...requestOptions } = options;
+      const accessToken = adminOnly ? await getAdminAccessToken() : activeKey;
       const res = await fetch(`${activeUrl}/rest/v1/${path}`, {
-        ...options,
+        ...requestOptions,
         headers: {
           "apikey": activeKey,
-          "Authorization": `Bearer ${activeKey}`,
+          "Authorization": `Bearer ${accessToken}`,
           "Content-Type": "application/json",
-          "Prefer": options.prefer || "return=representation",
-          ...(options.headers || {})
+          "Prefer": prefer,
+          ...(requestOptions.headers || {})
         }
       });
       if (!res.ok) {
@@ -596,6 +850,7 @@
     }
 
     async function initApp() {
+      await restoreAdminSession();
       try {
         if (activeUrl && activeKey && !activeUrl.includes("yourprojectid")) {
           await syncFromSupabase();
@@ -616,10 +871,8 @@
         sbFetch("issues?select=*&order=created_at.desc")
       ]);
 
-      trails = (dbTrails && dbTrails.length) ? dbTrails.map(t => {
-        const parsed = splitTrailName(t.segment_name === "Full Trail" ? t.group_name : `${t.group_name} - ${t.segment_name}`);
-        return { ...t, group_name: parsed.group_name, segment_name: parsed.segment_name };
-      }) : SAMPLE_TRAILS;
+      liveTrails = dbTrails || [];
+      trails = liveTrails.length ? liveTrails.map(normalizeStoredTrail) : SAMPLE_TRAILS;
 
       workLogs = dbLogs || [];
       issues = dbIssues || [];
@@ -630,6 +883,7 @@
 
     function loadFromLocal() {
       isLive = false;
+      liveTrails = null;
       updateSyncBadge();
       const savedTrails = localStorage.getItem("pvca_trails");
       trails = savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS;
@@ -649,6 +903,7 @@
       if (isLive) {
         pill.textContent = "☁️ Live Sync";
         pill.classList.add("live");
+        //pill.style.display = "none;"
       } else {
         pill.textContent = "⚠️ Local Mode";
         pill.classList.remove("live");
@@ -670,13 +925,10 @@
       const year = new Date().getFullYear().toString();
       const logs = workLogs.filter(l => l.trail_id === trailId && l.task === task && (l.date || "").startsWith(year));
       if (logs.length === 0) return { code: "todo", label: "Needs Work", color: "#dc2626", count: 0 };
-      if (task === "leaves") {
-        const isFinal = logs.some(l => l.season_done);
-        return isFinal
-          ? { code: "done", label: `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
-          : { code: "partial", label: `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
-      }
-      return { code: "done", label: `Done (${logs[0].date})`, color: "#16a34a", count: logs.length };
+      const isFinal = logs.some(l => l.season_done);
+      return isFinal
+        ? { code: "done", label: `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
+        : { code: "partial", label: `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
     }
 
     function renderAll(fitBounds = false) {
@@ -832,6 +1084,9 @@
 
     function switchTab(tab) {
       currentTab = tab;
+      const mapEl = document.getElementById("map");
+      mapEl.classList.toggle("map-drains", tab === "drains");
+      mapEl.classList.toggle("map-leaves", tab === "leaves");
       document.querySelectorAll(".tab").forEach(el => {
         el.classList.toggle("active", el.dataset.tab === tab);
       });
@@ -887,8 +1142,9 @@
       document.getElementById("logSubmitBtn").textContent = logToEdit ? "Update Work Log" : "Save Work Log";
       document.getElementById("logDate").value = logToEdit ? logToEdit.date : todayISO();
       document.getElementById("logVolunteer").value = logToEdit ? (logToEdit.volunteer || "") : "";
+      document.getElementById("logHours").value = logToEdit && logToEdit.hours != null ? logToEdit.hours : "";
       document.getElementById("logNotes").value = logToEdit ? (logToEdit.notes || "") : "";
-      document.getElementById("seasonDoneGroup").style.display = currentTab === "leaves" ? "block" : "none";
+      document.getElementById("seasonDoneGroup").style.display = "block";
       document.getElementById("logSeasonDone").checked = logToEdit ? !!logToEdit.season_done : false;
 
       renderLogHistory(trailId);
@@ -903,8 +1159,9 @@
       document.getElementById("logSubmitBtn").textContent = "Save Across All Selected";
       document.getElementById("logDate").value = todayISO();
       document.getElementById("logVolunteer").value = "";
+      document.getElementById("logHours").value = "";
       document.getElementById("logNotes").value = "";
-      document.getElementById("seasonDoneGroup").style.display = currentTab === "leaves" ? "block" : "none";
+      document.getElementById("seasonDoneGroup").style.display = "block";
       document.getElementById("logSeasonDone").checked = false;
       document.getElementById("logHistoryBox").innerHTML = "";
       document.getElementById("logModalBackdrop").style.display = "flex";
@@ -921,7 +1178,8 @@
         <div class="history-item">
           <div>
             <b>${l.date}</b> — ${l.volunteer || "Volunteer"}
-            ${l.season_done ? `<span style="color:#065f46;font-weight:700;"> (Final Sweep)</span>` : ""}
+            ${l.hours != null && l.hours !== "" ? `<span> • ${formatHours(l.hours)} hr</span>` : ""}
+            ${l.season_done ? `<span style="color:#065f46;font-weight:700;"> (Final for season)</span>` : ""}
             ${l.notes ? `<div style="color:#4b5563;margin-top:2px;">${l.notes}</div>` : ""}
           </div>
           <div style="display:flex;gap:4px;">
@@ -971,6 +1229,11 @@
       return t;
     }
 
+    function formatHours(hours) {
+      const value = Number(hours);
+      return Number.isFinite(value) ? value.toLocaleString(undefined, { maximumFractionDigits: 4 }) : "";
+    }
+
     async function saveWorkLog(e) {
       e.preventDefault();
       if (!checkPin()) return;
@@ -979,17 +1242,30 @@
       const editId = document.getElementById("editLogId").value;
       const date = document.getElementById("logDate").value;
       const volunteer = document.getElementById("logVolunteer").value.trim();
+      const hoursInput = document.getElementById("logHours").value.trim();
+      const hours = hoursInput === "" ? null : Number(hoursInput);
       const notes = document.getElementById("logNotes").value.trim();
-      const season_done = currentTab === "leaves" ? document.getElementById("logSeasonDone").checked : false;
+      const season_done = document.getElementById("logSeasonDone").checked;
+
+      if (hours !== null && (!Number.isFinite(hours) || hours < 0)) {
+        alert("Hours must be a non-negative number.");
+        return;
+      }
 
       try {
         if (isBatch) {
           const ids = Array.from(selectedTrailIds);
+          if (ids.length === 0) {
+            alert("Select at least one trail before batch logging.");
+            return;
+          }
+          const hoursPerTrail = hours === null ? null : hours / ids.length;
           const payloads = ids.map(id => ({
             trail_id: id,
             task: currentTab,
             date,
             volunteer,
+            hours: hoursPerTrail,
             notes,
             season_done
           }));
@@ -1016,7 +1292,7 @@
         const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : trail_id;
 
         if (editId) {
-          const patch = { date, volunteer, notes, season_done };
+          const patch = { date, volunteer, hours, notes, season_done };
           if (isLive) {
             await sbFetch(`work_logs?id=eq.${editId}`, { method: "PATCH", body: JSON.stringify(patch) });
           }
@@ -1028,7 +1304,7 @@
             "pencil2"
           );
         } else {
-          const payload = { trail_id, task: currentTab, date, volunteer, notes, season_done };
+          const payload = { trail_id, task: currentTab, date, volunteer, hours, notes, season_done };
           if (isLive) {
             const [inserted] = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(payload) });
             workLogs.unshift(inserted);
@@ -1203,7 +1479,13 @@
     document.getElementById("geojsonInput").addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      if (!checkPin()) { e.target.value = ""; return; }
+      try {
+        await getAdminAccessToken();
+      } catch (err) {
+        e.target.value = "";
+        openAdminLogin(err.message);
+        return;
+      }
 
       try {
         const text = await file.text();
@@ -1216,16 +1498,16 @@
           const props = f.properties || {};
           const rawName = props.name || props.title || props.trail_name || props.NAME || `Trail ${idx + 1}`;
           const { group_name, segment_name } = splitTrailName(rawName);
-          const baseId = `${group_name}-${segment_name}-${idx}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+          const sourceId = typeof f.id === "string" || typeof f.id === "number" ? String(f.id).trim() : "";
 
           if (f.geometry.type === "LineString") {
             const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
-            parsedTrails.push({ id: baseId, group_name, segment_name, coords });
+            parsedTrails.push({ source_id: sourceId, group_name, segment_name, coords });
           } else if (f.geometry.type === "MultiLineString") {
             f.geometry.coordinates.forEach((line, subIdx) => {
               const coords = line.map(c => [c[1], c[0]]);
               parsedTrails.push({
-                id: `${baseId}-p${subIdx + 1}`,
+                source_id: sourceId ? `${sourceId}-p${subIdx + 1}` : "",
                 group_name,
                 segment_name: f.geometry.coordinates.length > 1 ? `${segment_name} (Part ${subIdx + 1})` : segment_name,
                 coords
@@ -1239,15 +1521,26 @@
           return;
         }
 
-        if (isLive) {
-          await sbFetch("trails?id=neq.**none**", { method: "DELETE" });
-          await sbFetch("trails", { method: "POST", body: JSON.stringify(parsedTrails) });
+        const existingTrails = isLive ? (liveTrails || []).map(normalizeStoredTrail) : trails;
+        const { newTrails, skipped } = prepareNewTrails(parsedTrails, existingTrails);
+
+        if (newTrails.length === 0) {
+          alert(`No new trails added. ${skipped} imported segment(s) already exist; existing trails and work logs were left unchanged.`);
+          return;
         }
 
-        trails = parsedTrails;
+        if (isLive) {
+          await sbFetch("trails", { method: "POST", body: JSON.stringify(newTrails), adminOnly: true });
+          const hadLiveTrails = liveTrails.length > 0;
+          liveTrails = [...liveTrails, ...newTrails];
+          trails = hadLiveTrails ? [...trails, ...newTrails] : liveTrails.map(normalizeStoredTrail);
+        } else {
+          trails = [...trails, ...newTrails];
+        }
+
         saveLocalState();
         renderAll(true);
-        alert(`Loaded ${parsedTrails.length} trail segments successfully!`);
+        alert(`Added ${newTrails.length} new trail segment(s). Skipped ${skipped} that matched existing names. Existing trail IDs and work logs were preserved.`);
       } catch (err) {
         alert("GeoJSON upload failed: " + err.message);
       } finally {
@@ -1257,7 +1550,7 @@
 
     // CSV Export
     function exportCSV() {
-      const rows = [["Date", "Task", "Trail Group", "Segment", "Volunteer", "Final Sweep", "Notes"]];
+      const rows = [["Date", "Task", "Trail Group", "Segment", "Volunteer", "Hours", "Final for Season", "Notes"]];
       workLogs.forEach(l => {
         const t = trails.find(x => x.id === l.trail_id);
         rows.push([
@@ -1266,6 +1559,7 @@
           t ? t.group_name : l.trail_id,
           t ? t.segment_name : "",
           l.volunteer || "",
+          l.hours == null ? "" : l.hours,
           l.season_done ? "Yes" : "No",
           (l.notes || "").replace(/"/g, '""')
         ]);
@@ -1279,7 +1573,13 @@
     }
 
     // DB Modal
-    function openDbModal() {
+    async function openDbModal() {
+      try {
+        await getAdminAccessToken();
+      } catch (err) {
+        openAdminLogin(err.message);
+        return;
+      }
       document.getElementById("cfgUrl").value = activeUrl;
       document.getElementById("cfgKey").value = activeKey;
       document.getElementById("cfgPin").value = activePin;
@@ -1291,18 +1591,47 @@
     async function saveDbConfig() {
       const errBox = document.getElementById("dbModalError");
       errBox.style.display = "none";
-      activeUrl = cleanUrl(document.getElementById("cfgUrl").value);
-      activeKey = document.getElementById("cfgKey").value.trim();
-      activePin = document.getElementById("cfgPin").value.trim();
-      activeNtfy = document.getElementById("cfgNtfy").value.trim();
-
-      localStorage.setItem("pvca_sb_url", activeUrl);
-      localStorage.setItem("pvca_sb_key", activeKey);
-      localStorage.setItem("pvca_crew_pin", activePin);
-      localStorage.setItem("pvca_ntfy_topic", activeNtfy);
-
       try {
-        await syncFromSupabase();
+        await getAdminAccessToken();
+        const previous = {
+          url: activeUrl,
+          key: activeKey,
+          pin: activePin,
+          ntfy: activeNtfy
+        };
+        const next = {
+          url: cleanUrl(document.getElementById("cfgUrl").value),
+          key: document.getElementById("cfgKey").value.trim(),
+          pin: document.getElementById("cfgPin").value.trim(),
+          ntfy: document.getElementById("cfgNtfy").value.trim()
+        };
+        if (!!next.url !== !!next.key) {
+          throw new Error("Enter both the Supabase project URL and publishable key, or leave both blank for Local Mode.");
+        }
+
+        activeUrl = next.url;
+        activeKey = next.key;
+        activePin = next.pin;
+        activeNtfy = next.ntfy;
+        try {
+          if (activeUrl && activeKey) await syncFromSupabase();
+          else loadFromLocal();
+        } catch (err) {
+          activeUrl = previous.url;
+          activeKey = previous.key;
+          activePin = previous.pin;
+          activeNtfy = previous.ntfy;
+          throw err;
+        }
+
+        localStorage.setItem("pvca_sb_url", activeUrl);
+        localStorage.setItem("pvca_sb_key", activeKey);
+        localStorage.setItem("pvca_crew_pin", activePin);
+        localStorage.setItem("pvca_ntfy_topic", activeNtfy);
+        if (previous.url !== activeUrl || previous.key !== activeKey) {
+          clearAdminSession();
+          alert("Connection details saved. Sign in again with an admin account for the selected Supabase project.");
+        }
         closeModal("dbModalBackdrop");
       } catch (err) {
         errBox.textContent = err.message;
