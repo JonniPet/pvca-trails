@@ -57,8 +57,61 @@
       cursor: pointer;
       background: #fef3c7;
       color: #92400e;
+      display: none;
     }
     .sync-pill.live { background: #d1fae5; color: #065f46; display:none; }
+
+    .header-menu { display: none; position: relative; }
+    .hamburger-btn {
+      width: 42px;
+      height: 38px;
+      border: 1px solid rgba(255,255,255,0.55);
+      border-radius: 6px;
+      background: transparent;
+      color: #fff;
+      font-size: 1.35rem;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hamburger-btn:focus-visible {
+      outline: 3px solid rgba(255,255,255,0.35);
+      outline-offset: 2px;
+    }
+    .header-menu-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: min(240px, calc(100vw - 28px));
+      padding: 8px;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(15,23,42,0.22);
+      z-index: 1100;
+    }
+    .header-menu.open .header-menu-dropdown { display: flex; flex-direction: column; gap: 6px; }
+    .header-menu-dropdown .btn {
+      width: 100%;
+      justify-content: flex-start;
+      border: 1px solid #e5e7eb;
+      text-align: left;
+    }
+    .header-menu-status {
+      display: block;
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 6px;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: none; /* JP temp fix */
+    }
+    .header-menu-status.live { background: #d1fae5; color: #065f46; }
 
     #errorBanner {
       display: none;
@@ -152,6 +205,19 @@
 
     /* Mobile layout: compact map + natural full-page scrolling */
     @media (max-width: 768px) {
+      header {
+        flex-wrap: nowrap;
+      }
+      header h1 {
+        flex: 1;
+        min-width: 0;
+      }
+      .header-actions {
+        display: none;
+      }
+      .header-menu {
+        display: block;
+      }
       body {
         height: auto;
         min-height: 100vh;
@@ -241,6 +307,10 @@
     .issue-cat { font-weight: 700; font-size: 0.86rem; }
     .issue-desc { font-size: 0.85rem; color: #374151; margin-bottom: 4px; }
     .issue-meta { font-size: 0.75rem; color: #6b7280; }
+    .issue-toolbar-actions, .issue-filters { display: flex; align-items: center; gap: 6px; }
+    .issue-filters { flex-basis: 100%; }
+    .issue-filter.active { background: #1b4332; color: #fff; }
+    .issue-share-btn { flex-shrink: 0; }
 
     #batchBar {
       display: none;
@@ -347,6 +417,17 @@
         <input type="file" id="geojsonInput" accept=".json,.geojson" style="display:none;" />
       </label>
       <button class="btn btn-light" onclick="exportCSV()">📥 Export CSV</button>
+    </div>
+    <div class="header-menu" id="headerMenu">
+      <button type="button" class="hamburger-btn" id="headerMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="headerMenuDropdown" onclick="toggleHeaderMenu()">☰</button>
+      <div class="header-menu-dropdown" id="headerMenuDropdown" role="menu">
+        <span class="header-menu-status" id="mobileSyncStatus">⚠️ Local Mode</span>
+        <button type="button" class="btn btn-light" id="mobileAdminLoginBtn" role="menuitem" onclick="closeHeaderMenu(); openAdminLogin()">🔐 Admin Login</button>
+        <button type="button" class="btn btn-light" id="mobileAdminSettingsBtn" role="menuitem" style="display:none;" onclick="closeHeaderMenu(); openDbModal()">⚙️ Admin Settings</button>
+        <button type="button" class="btn btn-muted" id="mobileAdminLogoutBtn" role="menuitem" style="display:none;" onclick="closeHeaderMenu(); signOutAdmin()">Sign Out</button>
+        <button type="button" class="btn btn-light" id="mobileGeojsonAction" role="menuitem" style="display:none;" onclick="closeHeaderMenu(); document.getElementById('geojsonInput').click()">📂 Add GeoJSON</button>
+        <button type="button" class="btn btn-light" role="menuitem" onclick="closeHeaderMenu(); exportCSV()">📥 Export CSV</button>
+      </div>
     </div>
   </header>
 
@@ -471,7 +552,7 @@
           </div>
         </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-danger" id="deleteIssueBtn" style="display:none;" onclick="deleteCurrentIssue()">🗑️ Delete Issue</button>
+          <!-- <button type="button" class="btn btn-danger" id="deleteIssueBtn" style="display:none;" onclick="deleteCurrentIssue()">🗑️ Delete Issue</button> -->
           <div style="display:flex;gap:8px;margin-left:auto;">
             <button type="button" class="btn btn-muted" onclick="closeModal('issueModalBackdrop')">Cancel</button>
             <button type="submit" class="btn btn-accent">Save Issue</button>
@@ -521,14 +602,6 @@
         <label for="cfgKey">Publishable Key (sb_publishable_...)</label>
         <input type="text" id="cfgKey" placeholder="sb_publishable_..." />
       </div>
-      <div class="form-group">
-        <label for="cfgPin">Optional Volunteer Crew PIN</label>
-        <input type="text" id="cfgPin" placeholder="Leave blank for open volunteer logging" />
-      </div>
-      <div class="form-group">
-        <label for="cfgNtfy">Optional ntfy.sh Admin Topic</label>
-        <input type="text" id="cfgNtfy" placeholder="e.g., pvca-admin-98296-trails" />
-      </div>
       <div id="dbModalError" style="color:#dc2626;font-size:0.8rem;margin-bottom:8px;display:none;"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-muted" onclick="closeModal('dbModalBackdrop')">Close</button>
@@ -543,27 +616,55 @@
     // =========================================================================
 	  const SUPABASE_URL = "https://kohyjksfbvxkcudrnqre.supabase.co";
   	const SUPABASE_KEY = "sb_publishable_4MJGzcqSz77Ql97uZaK2uQ_PymeQ71_";
-	  const CREW_PIN     = "98296";
-    const NTFY_TOPIC   = "pvca-trail-admin-jp-alerts"; // Optional: e.g., "pvca-admin-98296-trails"
+
     // =========================================================================
 
     let activeUrl  = cleanUrl(localStorage.getItem("pvca_sb_url") !== null ? localStorage.getItem("pvca_sb_url") : SUPABASE_URL);
     let activeKey  = (localStorage.getItem("pvca_sb_key") !== null ? localStorage.getItem("pvca_sb_key") : SUPABASE_KEY).trim();
-    let activePin  = (localStorage.getItem("pvca_crew_pin") !== null ? localStorage.getItem("pvca_crew_pin") : CREW_PIN).trim();
-    let activeNtfy = (localStorage.getItem("pvca_ntfy_topic") !== null ? localStorage.getItem("pvca_ntfy_topic") : NTFY_TOPIC).trim();
-
+  
     let isLive = false;
     let adminSession = null;
     let currentTab = "brushing";
+    let issueFilter = "open";
     let multiSelectMode = false;
     let selectedTrailIds = new Set();
     let pinDropMode = false;
-    let pinVerified = false;
+    let pinDropTrailId = null;
+
 
     let trails = [];
     let liveTrails = null;
     let workLogs = [];
     let issues = [];
+
+    function toggleHeaderMenu() {
+      const menu = document.getElementById("headerMenu");
+      const button = document.getElementById("headerMenuBtn");
+      const isOpen = menu.classList.toggle("open");
+      button.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      button.setAttribute("aria-label", isOpen ? "Close menu" : "Open menu");
+    }
+
+    function closeHeaderMenu() {
+      const menu = document.getElementById("headerMenu");
+      const button = document.getElementById("headerMenuBtn");
+      menu.classList.remove("open");
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-label", "Open menu");
+    }
+
+    document.addEventListener("click", (event) => {
+      const menu = document.getElementById("headerMenu");
+      if (menu && !menu.contains(event.target)) closeHeaderMenu();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeHeaderMenu();
+    });
+
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 768) closeHeaderMenu();
+    });
 
     const map = L.map("map").setView([47.798, -122.092], 14);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -694,6 +795,11 @@
       document.getElementById("adminSettingsBtn").style.display = signedIn ? "inline-flex" : "none";
       document.getElementById("adminLogoutBtn").style.display = signedIn ? "inline-flex" : "none";
       document.getElementById("geojsonAction").style.display = signedIn ? "inline-flex" : "none";
+      document.getElementById("mobileAdminLoginBtn").style.display = signedIn ? "none" : "inline-flex";
+      document.getElementById("mobileAdminSettingsBtn").style.display = signedIn ? "inline-flex" : "none";
+      document.getElementById("mobileAdminLogoutBtn").style.display = signedIn ? "inline-flex" : "none";
+      document.getElementById("mobileGeojsonAction").style.display = signedIn ? "inline-flex" : "none";
+      renderAll(false); //refresh history list when admin signs in or out
     }
 
     function clearAdminSession() {
@@ -862,6 +968,7 @@
         showError(`Startup notice: ${err.message}. Running in Local Mode.`);
         loadFromLocal();
       }
+      restoreSharedIssueLink();
     }
 
     async function syncFromSupabase() {
@@ -900,16 +1007,22 @@
 
     function updateSyncBadge() {
       const pill = document.getElementById("syncStatus");
+      const mobileStatus = document.getElementById("mobileSyncStatus");
       if (isLive) {
         pill.textContent = "☁️ Live Sync";
         pill.classList.add("live");
-        //pill.style.display = "none;"
+        mobileStatus.textContent = "☁️ Live Sync";
+        mobileStatus.classList.add("live");
+        
       } else {
         pill.textContent = "⚠️ Local Mode";
         pill.classList.remove("live");
+        mobileStatus.textContent = "⚠️ Local Mode";
+        mobileStatus.classList.remove("live");
       }
     }
 
+    // NOT USED ANYMORE, BUT IN CASE I WANT TO RESURRECT THIS FUNCTION
     function checkPin() {
       if (!activePin || pinVerified) return true;
       const entered = prompt("Enter Volunteer Crew PIN:");
@@ -961,7 +1074,10 @@
         }).addTo(map);
 
         line.on("click", (e) => {
-          if (pinDropMode) return;
+          if (pinDropMode) {
+            pinDropTrailId = t.id;
+            return;
+          }
           L.DomEvent.stopPropagation(e);
           if (multiSelectMode && currentTab !== "issues") {
             toggleTrailSelect(t.id);
@@ -973,7 +1089,8 @@
         trailLayers[t.id] = line;
       });
 
-      issues.forEach(iss => {
+      const visibleIssues = currentTab === "issues" ? getVisibleIssues() : issues;
+      visibleIssues.forEach(iss => {
         const iconHtml = iss.resolved
           ? `<div style="background:#16a34a;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">✓</div>`
           : `<div style="background:#dc2626;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">!</div>`;
@@ -995,15 +1112,25 @@
       list.innerHTML = "";
 
       if (currentTab === "issues") {
+        const visibleIssues = getVisibleIssues();
         toolbar.innerHTML = `
           <span style="font-size:0.82rem;font-weight:600;color:#374151;">Trail Hazards &amp; Maintenance Needs</span>
-          <button class="btn btn-danger" onclick="startPinDrop()">+ Report Issue</button>
+          <div class="issue-toolbar-actions">
+            <button class="btn btn-muted" onclick="shareOpenIssuesLink()">🔗 Share Open Issues</button>
+            <button class="btn btn-danger" onclick="startPinDrop()">+ Report Issue</button>
+          </div>
+          <div class="issue-filters" role="group" aria-label="Filter issues">
+            <button class="btn btn-muted issue-filter ${issueFilter === "open" ? "active" : ""}" aria-pressed="${issueFilter === "open"}" onclick="setIssueFilter('open')">Open (${issues.filter(issue => !issue.resolved).length})</button>
+            <button class="btn btn-muted issue-filter ${issueFilter === "closed" ? "active" : ""}" aria-pressed="${issueFilter === "closed"}" onclick="setIssueFilter('closed')">Last 5 closed</button>
+          </div>
         `;
-        if (issues.length === 0) {
-          list.innerHTML = `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No issues reported yet. Tap <b>+ Report Issue</b> to drop a pin on the map.</div>`;
+        if (visibleIssues.length === 0) {
+          list.innerHTML = issueFilter === "open"
+            ? `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No open issues. Tap <b>+ Report Issue</b> to drop a pin on the map.</div>`
+            : `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No closed issues yet.</div>`;
           return;
         }
-        issues.forEach(iss => {
+        visibleIssues.forEach(iss => {
           const t = trails.find(x => x.id === iss.trail_id);
           const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : "General Park Area";
           const card = document.createElement("div");
@@ -1017,6 +1144,18 @@
             <div class="issue-meta"><b>${trailLabel}</b> • Reported ${iss.date_reported} by ${iss.reporter || "Volunteer"}${iss.resolved ? ` • Cleared ${iss.date_cleared || ""} by ${iss.cleared_by || "Crew"}` : ""}</div>
           `;
           card.onclick = () => openIssueModal(iss);
+          if (!iss.resolved) {
+            const shareButton = document.createElement("button");
+            shareButton.type = "button";
+            shareButton.className = "btn btn-muted issue-share-btn";
+            shareButton.textContent = "🔗 Share";
+            shareButton.setAttribute("aria-label", `Share ${iss.category} issue`);
+            shareButton.onclick = event => {
+              event.stopPropagation();
+              shareIssueLink(iss.id);
+            };
+            card.querySelector(".issue-top").appendChild(shareButton);
+          }
           list.appendChild(card);
         });
         return;
@@ -1082,7 +1221,7 @@
       });
     }
 
-    function switchTab(tab) {
+    function switchTab(tab, updateUrl = true) {
       currentTab = tab;
       const mapEl = document.getElementById("map");
       mapEl.classList.toggle("map-drains", tab === "drains");
@@ -1094,7 +1233,80 @@
         multiSelectMode = false;
         selectedTrailIds.clear();
       }
+      if (updateUrl) updateIssueUrl(tab === "issues", null);
       renderAll(false);
+    }
+
+    function getVisibleIssues() {
+      if (issueFilter === "open") return issues.filter(issue => !issue.resolved);
+      return issues
+        .filter(issue => issue.resolved)
+        .sort((a, b) => {
+          const aClosed = Date.parse(a.date_cleared || a.updated_at || a.created_at || a.date_reported || "") || 0;
+          const bClosed = Date.parse(b.date_cleared || b.updated_at || b.created_at || b.date_reported || "") || 0;
+          return bClosed - aClosed;
+        })
+        .slice(0, 5);
+    }
+
+    function setIssueFilter(filter) {
+      issueFilter = filter === "closed" ? "closed" : "open";
+      renderAll(false);
+    }
+
+    function updateIssueUrl(showIssues, issueId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.delete("issue");
+      if (showIssues) {
+        url.searchParams.set("tab", "issues");
+        if (issueId !== null && issueId !== undefined) url.searchParams.set("issue", String(issueId));
+      }
+      history.replaceState(null, "", url);
+    }
+
+    function restoreSharedIssueLink() {
+      const params = new URLSearchParams(window.location.search);
+      const issueId = params.get("issue");
+      if (params.get("tab") !== "issues" && !issueId) return;
+
+      issueFilter = "open";
+      switchTab("issues", false);
+      if (!issueId) return;
+
+      const issue = issues.find(item => String(item.id) === issueId && !item.resolved);
+      if (issue) {
+        openIssueModal(issue);
+      } else {
+        updateIssueUrl(true, null);
+      }
+    }
+
+    function buildIssueShareUrl(issueId = null) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.delete("issue");
+      url.searchParams.set("tab", "issues");
+      if (issueId !== null && issueId !== undefined) url.searchParams.set("issue", String(issueId));
+      return url.toString();
+    }
+
+    async function copyShareUrl(url) {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("Clipboard access is unavailable.");
+        await navigator.clipboard.writeText(url);
+        alert("Share link copied to clipboard.");
+      } catch (_) {
+        window.prompt("Copy this share link:", url);
+      }
+    }
+
+    function shareOpenIssuesLink() {
+      copyShareUrl(buildIssueShareUrl());
+    }
+
+    function shareIssueLink(issueId) {
+      copyShareUrl(buildIssueShareUrl(issueId));
     }
 
     function toggleMultiSelect() {
@@ -1170,6 +1382,7 @@
     function renderLogHistory(trailId) {
       const box = document.getElementById("logHistoryBox");
       const logs = workLogs.filter(l => l.trail_id === trailId && l.task === currentTab);
+      const isAdmin = !!(adminSession && isAdminUser(adminSession.user));
       if (logs.length === 0) {
         box.innerHTML = `<div style="font-size:0.8rem;color:#6b7280;">No work logged for this task yet.</div>`;
         return;
@@ -1184,7 +1397,7 @@
           </div>
           <div style="display:flex;gap:4px;">
             <button type="button" class="icon-btn" title="Edit" onclick="editWorkLog('${l.id}')">✏️</button>
-            <button type="button" class="icon-btn" title="Delete" onclick="deleteWorkLog('${l.id}')">🗑️</button>
+            ${isAdmin ? `<button type="button" class="icon-btn" title="Delete" onclick="deleteWorkLog('${l.id}')">🗑️</button>` : ""}
           </div>
         </div>
       `).join("");
@@ -1196,31 +1409,21 @@
     }
 
     async function deleteWorkLog(logId) {
-      if (!checkPin()) return;
       if (!confirm("Delete this work log entry?")) return;
       const target = workLogs.find(l => String(l.id) === String(logId));
-      const t = target ? trails.find(x => x.id === target.trail_id) : null;
-      const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : (target?.trail_id || "Trail");
-
       try {
         if (isLive) {
-          await sbFetch(`work_logs?id=eq.${logId}`, { method: "DELETE" });
+          await sbFetch(`work_logs?id=eq.${logId}`, { method: "DELETE", adminOnly: true });
         }
         workLogs = workLogs.filter(l => String(l.id) !== String(logId));
         saveLocalState();
-        if (target) {
-          renderLogHistory(target.trail_id);
-          sendAdminNotification(
-            "Work Log Deleted",
-            `🗑️ Deleted ${taskLabel(target.task)} log on ${trailLabel} (${target.date} by ${target.volunteer || "Volunteer"})`,
-            "wastebasket"
-          );
-        }
+        if (target) renderLogHistory(target.trail_id);
         renderAll(false);
       } catch (err) {
         alert("Failed to delete log: " + err.message);
       }
     }
+
 
     function taskLabel(t) {
       if (t === "brushing") return "Spring Brushing";
@@ -1236,7 +1439,7 @@
 
     async function saveWorkLog(e) {
       e.preventDefault();
-      if (!checkPin()) return;
+      //if (!checkPin()) return;
 
       const isBatch = document.getElementById("isBatchMode").value === "true";
       const editId = document.getElementById("editLogId").value;
@@ -1329,28 +1532,85 @@
     // Issues workflow
     function startPinDrop() {
       pinDropMode = true;
+      pinDropTrailId = null;
       document.getElementById("pinDropBanner").style.display = "block";
       map.getContainer().style.cursor = "crosshair";
     }
 
     function cancelPinDrop() {
       pinDropMode = false;
+      pinDropTrailId = null;
       document.getElementById("pinDropBanner").style.display = "none";
       map.getContainer().style.cursor = "";
     }
 
     map.on("click", (e) => {
       if (!pinDropMode) return;
+      const clickedTrailId = pinDropTrailId;
       cancelPinDrop();
-      openIssueModal(null, e.latlng.lat, e.latlng.lng);
+      openIssueModal(null, e.latlng.lat, e.latlng.lng, clickedTrailId);
     });
 
-    function openIssueModal(existingIssue = null, lat = null, lng = null) {
+    function trailDistanceFromPoint(trail, lat, lng) {
+      if (!Array.isArray(trail.coords) || trail.coords.length === 0) return Infinity;
+
+      const point = map.project([lat, lng]);
+      const projectedCoords = trail.coords.map(coord => map.project(coord));
+      let closestDistanceSquared = Infinity;
+
+      if (projectedCoords.length === 1) {
+        const dx = point.x - projectedCoords[0].x;
+        const dy = point.y - projectedCoords[0].y;
+        return dx * dx + dy * dy;
+      }
+
+      for (let i = 1; i < projectedCoords.length; i++) {
+        const start = projectedCoords[i - 1];
+        const end = projectedCoords[i];
+        const segmentX = end.x - start.x;
+        const segmentY = end.y - start.y;
+        const segmentLengthSquared = segmentX * segmentX + segmentY * segmentY;
+        const fraction = segmentLengthSquared === 0
+          ? 0
+          : Math.max(0, Math.min(1,
+            ((point.x - start.x) * segmentX + (point.y - start.y) * segmentY) / segmentLengthSquared
+          ));
+        const dx = point.x - (start.x + fraction * segmentX);
+        const dy = point.y - (start.y + fraction * segmentY);
+        closestDistanceSquared = Math.min(closestDistanceSquared, dx * dx + dy * dy);
+      }
+
+      return closestDistanceSquared;
+    }
+
+    function openIssueModal(existingIssue = null, lat = null, lng = null, clickedTrailId = null) {
       const sel = document.getElementById("issueTrailSelect");
-      sel.innerHTML = `<option value="">-- General / Unassigned --</option>` +
-        trails.map(t => `<option value="${t.id}">${t.group_name} - ${t.segment_name}</option>`).join("");
+      const hasLocation = lat !== null && lng !== null &&
+        Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+      const orderedTrails = hasLocation
+        ? trails.map((trail, index) => ({
+          trail,
+          index,
+          distance: trailDistanceFromPoint(trail, Number(lat), Number(lng))
+        })).sort((a, b) => {
+          const aClicked = clickedTrailId !== null && String(a.trail.id) === String(clickedTrailId);
+          const bClicked = clickedTrailId !== null && String(b.trail.id) === String(clickedTrailId);
+          if (aClicked !== bClicked) return aClicked ? -1 : 1;
+          return a.distance - b.distance || a.index - b.index;
+        })
+        : trails.map((trail, index) => ({ trail, index, distance: Infinity }));
+
+      sel.innerHTML = `<option value="">-- General / Unassigned --</option>`;
+      orderedTrails.forEach(({ trail }) => {
+        sel.add(new Option(`${trail.group_name} - ${trail.segment_name}`, trail.id));
+      });
 
       if (existingIssue) {
+        const nextIssueFilter = existingIssue.resolved ? "closed" : "open";
+        const filterChanged = issueFilter !== nextIssueFilter;
+        issueFilter = nextIssueFilter;
+        if (currentTab !== "issues") switchTab("issues", false);
+        else if (filterChanged) renderAll(false);
         document.getElementById("issueModalTitle").textContent = "Update / Clear Trail Issue";
         document.getElementById("issueId").value = existingIssue.id;
         document.getElementById("issueLat").value = existingIssue.lat;
@@ -1364,7 +1624,6 @@
         document.getElementById("issueResolvedCheck").checked = !!existingIssue.resolved;
         document.getElementById("issueClearedBy").value = existingIssue.cleared_by || "";
         document.getElementById("issueDateCleared").value = existingIssue.date_cleared || todayISO();
-        document.getElementById("deleteIssueBtn").style.display = "inline-flex";
         toggleClearedFields();
       } else {
         document.getElementById("issueModalTitle").textContent = "Report Trail Issue";
@@ -1373,14 +1632,20 @@
         document.getElementById("issueLng").value = lng;
         document.getElementById("issueCategory").value = "Fallen Tree";
         document.getElementById("issueTrailSelect").value = "";
+        const clickedTrail = clickedTrailId === null
+          ? null
+          : orderedTrails.find(({ trail }) => String(trail.id) === String(clickedTrailId));
+        const nearestTrail = orderedTrails.find(({ distance }) => Number.isFinite(distance));
+        const selectedTrail = clickedTrail || nearestTrail;
+        if (selectedTrail) sel.value = selectedTrail.trail.id;
         document.getElementById("issueDesc").value = "";
         document.getElementById("issueReporter").value = "";
         document.getElementById("issueDate").value = todayISO();
         document.getElementById("issueResolveSection").style.display = "none";
         document.getElementById("issueResolvedCheck").checked = false;
-        document.getElementById("deleteIssueBtn").style.display = "none";
       }
       document.getElementById("issueModalBackdrop").style.display = "flex";
+      if (existingIssue && !existingIssue.resolved) updateIssueUrl(true, existingIssue.id);
     }
 
     function toggleClearedFields() {
@@ -1390,7 +1655,7 @@
 
     async function saveIssue(e) {
       e.preventDefault();
-      if (!checkPin()) return;
+      //if (!checkPin()) return;
 
       const id = document.getElementById("issueId").value;
       const lat = parseFloat(document.getElementById("issueLat").value);
@@ -1450,8 +1715,9 @@
       }
     }
 
-    async function deleteCurrentIssue() {
-      if (!checkPin()) return;
+    //THIS IS NO LONGER USED, SO CHANGED NAME BUT LEFT HERE FOR REFERENCE
+    async function deleteCurrentIssueXX() {
+      //if (!checkPin()) return;
       const id = document.getElementById("issueId").value;
       if (!id || !confirm("Delete this issue report permanently?")) return;
       const target = issues.find(i => String(i.id) === String(id));
@@ -1582,8 +1848,8 @@
       }
       document.getElementById("cfgUrl").value = activeUrl;
       document.getElementById("cfgKey").value = activeKey;
-      document.getElementById("cfgPin").value = activePin;
-      document.getElementById("cfgNtfy").value = activeNtfy;
+      //document.getElementById("cfgPin").value = activePin;
+      //document.getElementById("cfgNtfy").value = activeNtfy;
       document.getElementById("dbModalError").style.display = "none";
       document.getElementById("dbModalBackdrop").style.display = "flex";
     }
@@ -1602,8 +1868,8 @@
         const next = {
           url: cleanUrl(document.getElementById("cfgUrl").value),
           key: document.getElementById("cfgKey").value.trim(),
-          pin: document.getElementById("cfgPin").value.trim(),
-          ntfy: document.getElementById("cfgNtfy").value.trim()
+          //pin: document.getElementById("cfgPin").value.trim(),
+          //ntfy: document.getElementById("cfgNtfy").value.trim()
         };
         if (!!next.url !== !!next.key) {
           throw new Error("Enter both the Supabase project URL and publishable key, or leave both blank for Local Mode.");
@@ -1641,18 +1907,18 @@
 
     function closeModal(id) {
       document.getElementById(id).style.display = "none";
+      if (id === "issueModalBackdrop") updateIssueUrl(currentTab === "issues", null);
     }
 
     // Seasonal tab selection based on current month
     function getSeasonalTab() {
-      const month = new Date().getMonth(); // 0 = January
-      if (month >= 4 && month <= 7) return "brushing"; // Mar–Jul
-      if (month >= 1 && month <= 3) return "drains";   // Jan–Mar
-      if (month >= 8 && month <= 12) return "leaves";  // Sep–Dec
-      return "brushing"; // Apr–Dec fallback
+      const month = new Date().getMonth(); // 0 = Jan, 11 = Dec
+      if (month <= 2) return "drains";   // Jan–Mar
+      if (month <= 7) return "brushing"; // Apr–Aug
+      return "leaves";                   // Sep–Dec
     }
 
-    switchTab(getSeasonalTab());
+    switchTab(getSeasonalTab(), false);
 
     initApp();
   </script>
