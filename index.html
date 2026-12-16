@@ -561,6 +561,7 @@
         </div>
         <div class="modal-actions">
           <!-- <button type="button" class="btn btn-danger" id="deleteIssueBtn" style="display:none;" onclick="deleteCurrentIssue()">🗑️ Delete Issue</button> -->
+          <button type="button" class="btn btn-muted" id="issueShowOnMapBtn" style="display:none;" onclick="showIssueOnMap()">Show on map</button>
           <div style="display:flex;gap:8px;margin-left:auto;">
             <button type="button" class="btn btn-muted" onclick="closeModal('issueModalBackdrop')">Cancel</button>
             <button type="submit" class="btn btn-accent">Save Issue</button>
@@ -1285,9 +1286,31 @@
       const issue = issues.find(item => String(item.id) === issueId && !item.resolved);
       if (issue) {
         openIssueModal(issue);
+        focusIssueOnMap(issue);
       } else {
         updateIssueUrl(true, null);
       }
+    }
+
+    function focusIssueOnMap(issue) {
+      if (issue.lat === null || issue.lat === undefined || issue.lat === "" ||
+          issue.lng === null || issue.lng === undefined || issue.lng === "") return false;
+      const lat = Number(issue.lat);
+      const lng = Number(issue.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+          lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+      map.flyTo([lat, lng], Math.max(map.getZoom(), 17));
+      return true;
+    }
+
+    function showIssueOnMap() {
+      const issueId = document.getElementById("issueId").value;
+      const issue = issues.find(item => String(item.id) === issueId);
+      if (!issue || !focusIssueOnMap(issue)) {
+        alert("This issue does not have a valid map location.");
+        return;
+      }
+      closeModal("issueModalBackdrop");
     }
 
     function buildIssueShareUrl(issueId = null) {
@@ -1623,6 +1646,7 @@
         document.getElementById("issueId").value = existingIssue.id;
         document.getElementById("issueLat").value = existingIssue.lat;
         document.getElementById("issueLng").value = existingIssue.lng;
+        document.getElementById("issueShowOnMapBtn").style.display = "inline-flex";
         document.getElementById("issueCategory").value = existingIssue.category;
         document.getElementById("issueTrailSelect").value = existingIssue.trail_id || "";
         document.getElementById("issueDesc").value = existingIssue.description;
@@ -1638,6 +1662,7 @@
         document.getElementById("issueId").value = "";
         document.getElementById("issueLat").value = lat;
         document.getElementById("issueLng").value = lng;
+        document.getElementById("issueShowOnMapBtn").style.display = "none";
         document.getElementById("issueCategory").value = "Fallen Tree";
         document.getElementById("issueTrailSelect").value = "";
         const clickedTrail = clickedTrailId === null
