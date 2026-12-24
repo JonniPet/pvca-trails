@@ -156,6 +156,13 @@
     .tab.active { color: #1b4332; border-bottom-color: #2d6a4f; background: #f0fdf4; }
     .tab.active[data-tab="drains"] { color: #1e40af; border-bottom-color: #3b82f6; background: #eff6ff; }
     .tab.active[data-tab="leaves"] { color: #9a3412; border-bottom-color: #f97316; background: #fff7ed; }
+    .tab-label-short { display: none; }
+    @media (max-width: 600px) {
+      .tab { flex: 1 1 0; min-width: 0; padding: 9px 3px; font-size: 0.72rem; }
+      .tab-label-full { display: none; }
+      .tab-label-short { display: inline; }
+      .tab .badge { font-size: 0.62rem; padding: 1px 4px; margin-left: 1px; }
+    }
     .badge {
       display: inline-block;
       background: #dc2626;
@@ -319,6 +326,9 @@
     .issue-filters { flex-basis: 100%; }
     .issue-filter.active { background: #1b4332; color: #fff; }
     .issue-share-btn { flex-shrink: 0; }
+    .more-switcher { display: flex; gap: 6px; width: 100%; }
+    .more-switcher .btn { flex: 1; }
+    .more-switcher .btn.active { background: #1b4332; color: #fff; }
 
     #batchBar {
       display: none;
@@ -443,10 +453,10 @@
   <div id="pinDropBanner">📍 Tap the map where the issue is located <button class="btn btn-light" style="margin-left:8px;padding:2px 8px;" onclick="cancelPinDrop()">Cancel</button></div>
 
   <div class="tabs">
-    <button class="tab active" data-tab="brushing" onclick="switchTab('brushing')">🌿 Spring Brushing</button>
-    <button class="tab" data-tab="drains" onclick="switchTab('drains')">💧 Drain Work</button>
-    <button class="tab" data-tab="leaves" onclick="switchTab('leaves')">🍂 Leaf Blowing</button>
-    <button class="tab" data-tab="issues" onclick="switchTab('issues')">⚠️ Issues <span id="openIssueCount" class="badge">0</span></button>
+    <button class="tab active" data-tab="brushing" aria-label="Spring Brushing" onclick="switchTab('brushing')"><span class="tab-label-full">🌿 Spring Brushing</span><span class="tab-label-short">🌿 Spring</span></button>
+    <button class="tab" data-tab="drains" aria-label="Drain Work" onclick="switchTab('drains')"><span class="tab-label-full">💧 Drain Work</span><span class="tab-label-short">💧 Drains</span></button>
+    <button class="tab" data-tab="leaves" aria-label="Leaf Blowing" onclick="switchTab('leaves')"><span class="tab-label-full">🍂 Leaf Blowing</span><span class="tab-label-short">🍂 Leaves</span></button>
+    <button class="tab" data-tab="more" aria-label="More: issues and one-off tasks" onclick="switchTab('more')"><span class="tab-label-full">More</span><span class="tab-label-short">More</span><span id="openIssueCount" class="badge">0</span></button>
   </div>
 
   <div class="main">
@@ -492,9 +502,9 @@
         <div class="form-group" id="seasonDoneGroup" style="display:none;">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
             <input type="checkbox" id="logSeasonDone" style="width:auto;" />
-            Final work on this trail/task for the season
+            <span id="logCompletionLabel">Final work on this trail/task for the season</span>
           </label>
-          <div style="font-size:0.75rem;color:#6b7280;margin:4px 0 0 26px;">
+          <div id="logCompletionHelp" style="font-size:0.75rem;color:#6b7280;margin:4px 0 0 26px;">
             Marks this task complete and green on the map when checked.
           </div>
         </div>
@@ -504,6 +514,22 @@
         </div>
       </form>
       <div class="history-box" id="logHistoryBox"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="oneOffTaskModalBackdrop">
+    <div class="modal">
+      <h2>Create One-Off Task</h2>
+      <form id="oneOffTaskForm" onsubmit="saveOneOffTask(event)">
+        <div class="form-group">
+          <label for="oneOffTaskName">Task name</label>
+          <input type="text" id="oneOffTaskName" maxlength="80" placeholder="e.g., 2026 Dec Snow Storm" required />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-muted" onclick="closeModal('oneOffTaskModalBackdrop')">Cancel</button>
+          <button type="submit" class="btn btn-accent">Create Task</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -635,6 +661,8 @@
     let adminSession = null;
     let currentTab = "brushing";
     let issueFilter = "open";
+    let moreSection = "issues";
+    let selectedOneOffTaskId = null;
     let multiSelectMode = false;
     let selectedTrailIds = new Set();
     let pinDropMode = false;
@@ -645,6 +673,9 @@
     let liveTrails = null;
     let workLogs = [];
     let issues = [];
+    let oneOffTasks = [];
+
+    const ONE_OFF_TASK_PREFIX = "oneoff:";
 
     function toggleHeaderMenu() {
       const menu = document.getElementById("headerMenu");
@@ -974,17 +1005,21 @@
         }
       } catch (err) {
         console.error(err);
-        showError(`Startup notice: ${err.message}. Running in Local Mode.`);
+        const migrationHint = err.message.includes("one_off_tasks")
+          ? " Apply the one-off task migration in Tables.sql, then reload."
+          : "";
+        showError(`Startup notice: ${err.message}.${migrationHint} Running in Local Mode.`);
         loadFromLocal();
       }
       restoreSharedIssueLink();
     }
 
     async function syncFromSupabase() {
-      const [dbTrails, dbLogs, dbIssues] = await Promise.all([
+      const [dbTrails, dbLogs, dbIssues, dbOneOffTasks] = await Promise.all([
         sbFetch("trails?select=*"),
         sbFetch("work_logs?select=*&order=date.desc"),
-        sbFetch("issues?select=*&order=created_at.desc")
+        sbFetch("issues?select=*&order=created_at.desc"),
+        sbFetch("one_off_tasks?select=*&order=created_at.desc")
       ]);
 
       liveTrails = dbTrails || [];
@@ -992,6 +1027,7 @@
 
       workLogs = dbLogs || [];
       issues = dbIssues || [];
+      oneOffTasks = dbOneOffTasks || [];
       isLive = true;
       updateSyncBadge();
       renderAll(true);
@@ -1005,6 +1041,7 @@
       trails = savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS;
       workLogs = JSON.parse(localStorage.getItem("pvca_logs") || "[]");
       issues = JSON.parse(localStorage.getItem("pvca_issues") || "[]");
+      oneOffTasks = JSON.parse(localStorage.getItem("pvca_one_off_tasks") || "[]");
       renderAll(true);
     }
 
@@ -1012,6 +1049,7 @@
       localStorage.setItem("pvca_trails", JSON.stringify(trails));
       localStorage.setItem("pvca_logs", JSON.stringify(workLogs));
       localStorage.setItem("pvca_issues", JSON.stringify(issues));
+      localStorage.setItem("pvca_one_off_tasks", JSON.stringify(oneOffTasks));
     }
 
     function updateSyncBadge() {
@@ -1043,14 +1081,30 @@
       return false;
     }
 
+    function isIssuesView() {
+      return currentTab === "more" && moreSection === "issues";
+    }
+
+    function getCurrentTaskKey() {
+      if (currentTab === "brushing" || currentTab === "drains" || currentTab === "leaves") return currentTab;
+      if (currentTab !== "more" || moreSection !== "tasks" || !selectedOneOffTaskId) return null;
+      const task = oneOffTasks.find(item => String(item.id) === String(selectedOneOffTaskId));
+      return task ? `${ONE_OFF_TASK_PREFIX}${task.id}` : null;
+    }
+
     function getTrailStatus(trailId, task) {
       const year = new Date().getFullYear().toString();
-      const logs = workLogs.filter(l => l.trail_id === trailId && l.task === task && (l.date || "").startsWith(year));
+      const isOneOff = task.startsWith(ONE_OFF_TASK_PREFIX);
+      const logs = workLogs.filter(l =>
+        l.trail_id === trailId &&
+        l.task === task &&
+        (isOneOff || (l.date || "").startsWith(year))
+      );
       if (logs.length === 0) return { code: "todo", label: "Needs Work", color: "#dc2626", count: 0 };
-      const isFinal = logs.some(l => l.season_done);
+      const isFinal = logs.some(l => isOneOff ? l.task_done : l.season_done);
       return isFinal
-        ? { code: "done", label: `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
-        : { code: "partial", label: `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
+        ? { code: "done", label: isOneOff ? "Done" : `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
+        : { code: "partial", label: isOneOff ? `In progress (${logs.length}x)` : `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
     }
 
     function renderAll(fitBounds = false) {
@@ -1067,13 +1121,15 @@
       issueMarkers.length = 0;
 
       const allCoords = [];
+      const activeTaskKey = getCurrentTaskKey();
+      const issuesView = isIssuesView();
       trails.forEach(t => {
         if (!t.coords || !t.coords.length) return;
         t.coords.forEach(c => allCoords.push(c));
 
-        const st = currentTab === "issues"
+        const st = !activeTaskKey
           ? { color: "#4b5563" }
-          : getTrailStatus(t.id, currentTab);
+          : getTrailStatus(t.id, activeTaskKey);
 
         const isSelected = selectedTrailIds.has(t.id);
         const line = L.polyline(t.coords, {
@@ -1088,9 +1144,9 @@
             return;
           }
           L.DomEvent.stopPropagation(e);
-          if (multiSelectMode && currentTab !== "issues") {
+          if (multiSelectMode && activeTaskKey) {
             toggleTrailSelect(t.id);
-          } else if (currentTab !== "issues") {
+          } else if (activeTaskKey) {
             openLogModal(t.id);
           }
         });
@@ -1098,7 +1154,7 @@
         trailLayers[t.id] = line;
       });
 
-      const visibleIssues = currentTab === "issues" ? getVisibleIssues() : issues;
+      const visibleIssues = issuesView ? getVisibleIssues() : issues;
       visibleIssues.forEach(iss => {
         const iconHtml = iss.resolved
           ? `<div style="background:#16a34a;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">✓</div>`
@@ -1120,9 +1176,15 @@
       const list = document.getElementById("sidebarList");
       list.innerHTML = "";
 
-      if (currentTab === "issues") {
+      if (currentTab === "more" && moreSection === "tasks") {
+        renderOneOffTasks(toolbar, list);
+        return;
+      }
+
+      if (isIssuesView()) {
         const visibleIssues = getVisibleIssues();
         toolbar.innerHTML = `
+          ${renderMoreSectionButtons("issues")}
           <span style="font-size:0.82rem;font-weight:600;color:#374151;">Trail Hazards &amp; Maintenance Needs</span>
           <div class="issue-toolbar-actions">
             <button class="btn btn-muted" onclick="shareOpenIssuesLink()">🔗 Share Open Issues</button>
@@ -1230,19 +1292,222 @@
       });
     }
 
+    function renderMoreSectionButtons(activeSection) {
+      return `
+        <div class="more-switcher" role="group" aria-label="More sections">
+          <button class="btn btn-muted ${activeSection === "issues" ? "active" : ""}" aria-pressed="${activeSection === "issues"}" onclick="setMoreSection('issues')">Issues</button>
+          <button class="btn btn-muted ${activeSection === "tasks" ? "active" : ""}" aria-pressed="${activeSection === "tasks"}" onclick="setMoreSection('tasks')">One-Off Tasks</button>
+        </div>
+      `;
+    }
+
+    function renderOneOffTasks(toolbar, list) {
+      const task = oneOffTasks.find(item => String(item.id) === String(selectedOneOffTaskId));
+      const taskKey = task ? `${ONE_OFF_TASK_PREFIX}${task.id}` : null;
+      if (task) {
+        toolbar.innerHTML = `
+          ${renderMoreSectionButtons("tasks")}
+          <div class="issue-toolbar-actions">
+            <button class="btn btn-muted" onclick="returnToOneOffTasks()">← All One-Off Tasks</button>
+            <button class="btn ${multiSelectMode ? "btn-warn" : "btn-muted"}" onclick="toggleMultiSelect()">
+              ${multiSelectMode ? "✓ Multi-Select Active" : "☑️ Multi-Select"}
+            </button>
+          </div>
+        `;
+        const title = document.createElement("div");
+        title.style.cssText = "width:100%;font-size:0.9rem;font-weight:700;color:#374151;";
+        title.textContent = task.name;
+        toolbar.appendChild(title);
+
+        const groups = {};
+        trails.forEach(trail => {
+          if (!groups[trail.group_name]) groups[trail.group_name] = [];
+          groups[trail.group_name].push(trail);
+        });
+        Object.keys(groups).sort().forEach(groupName => {
+          const segments = groups[groupName];
+          const doneCount = segments.filter(segment => getTrailStatus(segment.id, taskKey).code === "done").length;
+          const allChecked = segments.every(segment => selectedTrailIds.has(segment.id));
+          const card = document.createElement("div");
+          card.className = "group-card";
+          const header = document.createElement("div");
+          header.className = "group-header";
+          const groupTitle = document.createElement("div");
+          groupTitle.className = "group-title";
+          if (multiSelectMode) {
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = allChecked;
+            checkbox.addEventListener("change", () => toggleGroupSelect(groupName, checkbox.checked));
+            groupTitle.appendChild(checkbox);
+          }
+          const groupNameLabel = document.createElement("span");
+          groupNameLabel.textContent = groupName;
+          groupTitle.appendChild(groupNameLabel);
+          const groupCount = document.createElement("span");
+          groupCount.className = "group-count";
+          groupCount.textContent = `${doneCount}/${segments.length} done`;
+          header.append(groupTitle, groupCount);
+          card.appendChild(header);
+
+          segments.forEach(segment => {
+            const status = getTrailStatus(segment.id, taskKey);
+            const row = document.createElement("div");
+            row.className = "segment-row";
+            const left = document.createElement("div");
+            left.className = "segment-left";
+            if (multiSelectMode) {
+              const checkbox = document.createElement("input");
+              checkbox.type = "checkbox";
+              checkbox.checked = selectedTrailIds.has(segment.id);
+              checkbox.addEventListener("click", event => event.stopPropagation());
+              checkbox.addEventListener("change", () => toggleTrailSelect(segment.id));
+              left.appendChild(checkbox);
+            }
+            const details = document.createElement("div");
+            const name = document.createElement("div");
+            name.className = "segment-name";
+            name.textContent = segment.segment_name;
+            const subtitle = document.createElement("div");
+            subtitle.className = "segment-sub";
+            subtitle.textContent = status.count > 0 ? `${status.count} work log(s) for this task` : "Tap to log work";
+            details.append(name, subtitle);
+            left.appendChild(details);
+            const pill = document.createElement("span");
+            pill.className = `status-pill st-${status.code}`;
+            pill.textContent = status.label;
+            row.append(left, pill);
+            row.addEventListener("click", () => {
+              if (multiSelectMode) toggleTrailSelect(segment.id);
+              else openLogModal(segment.id);
+            });
+            card.appendChild(row);
+          });
+          list.appendChild(card);
+        });
+        return;
+      }
+
+      toolbar.innerHTML = `
+        ${renderMoreSectionButtons("tasks")}
+        <span style="font-size:0.82rem;font-weight:600;color:#374151;">Track a one-off job across trail segments</span>
+        <button class="btn btn-accent" onclick="openOneOffTaskModal()">+ New One-Off Task</button>
+      `;
+      if (oneOffTasks.length === 0) {
+        list.innerHTML = `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No one-off tasks yet. Create one to track work by trail segment.</div>`;
+        return;
+      }
+
+      oneOffTasks.forEach(oneOffTask => {
+        const key = `${ONE_OFF_TASK_PREFIX}${oneOffTask.id}`;
+        const doneCount = trails.filter(trail => getTrailStatus(trail.id, key).code === "done").length;
+        const card = document.createElement("div");
+        card.className = "group-card";
+        const header = document.createElement("div");
+        header.className = "group-header";
+        const title = document.createElement("div");
+        title.className = "group-title";
+        title.textContent = oneOffTask.name;
+        const count = document.createElement("span");
+        count.className = "group-count";
+        count.textContent = `${doneCount}/${trails.length} done`;
+        header.append(title, count);
+        card.appendChild(header);
+        const row = document.createElement("div");
+        row.className = "segment-row";
+        row.setAttribute("role", "button");
+        row.setAttribute("tabindex", "0");
+        row.textContent = "View segment progress";
+        row.addEventListener("click", () => selectOneOffTask(oneOffTask.id));
+        row.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectOneOffTask(oneOffTask.id);
+          }
+        });
+        card.appendChild(row);
+        list.appendChild(card);
+      });
+    }
+
+    function setMoreSection(section) {
+      moreSection = section === "tasks" ? "tasks" : "issues";
+      multiSelectMode = false;
+      selectedTrailIds.clear();
+      cancelPinDrop();
+      updateIssueUrl(isIssuesView(), null);
+      renderAll(false);
+    }
+
+    function selectOneOffTask(taskId) {
+      selectedOneOffTaskId = taskId;
+      multiSelectMode = false;
+      selectedTrailIds.clear();
+      renderAll(false);
+    }
+
+    function returnToOneOffTasks() {
+      selectedOneOffTaskId = null;
+      multiSelectMode = false;
+      selectedTrailIds.clear();
+      renderAll(false);
+    }
+
+    function openOneOffTaskModal() {
+      document.getElementById("oneOffTaskName").value = "";
+      document.getElementById("oneOffTaskModalBackdrop").style.display = "flex";
+      document.getElementById("oneOffTaskName").focus();
+    }
+
+    async function saveOneOffTask(event) {
+      event.preventDefault();
+      const name = document.getElementById("oneOffTaskName").value.trim();
+      if (!name) return;
+      if (oneOffTasks.some(task => task.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+        alert("A one-off task with that name already exists.");
+        return;
+      }
+
+      try {
+        let task;
+        if (isLive) {
+          const [inserted] = await sbFetch("one_off_tasks", {
+            method: "POST",
+            body: JSON.stringify({ name })
+          });
+          task = inserted;
+        } else {
+          task = { id: crypto.randomUUID(), name, created_at: new Date().toISOString() };
+        }
+        oneOffTasks.unshift(task);
+        saveLocalState();
+        selectedOneOffTaskId = task.id;
+        moreSection = "tasks";
+        closeModal("oneOffTaskModalBackdrop");
+        renderAll(false);
+      } catch (err) {
+        alert("Failed to create one-off task: " + err.message);
+      }
+    }
+
     function switchTab(tab, updateUrl = true) {
-      currentTab = tab;
+      if (tab === "issues") {
+        currentTab = "more";
+        moreSection = "issues";
+      } else {
+        currentTab = tab;
+      }
       const mapEl = document.getElementById("map");
       mapEl.classList.toggle("map-drains", tab === "drains");
       mapEl.classList.toggle("map-leaves", tab === "leaves");
       document.querySelectorAll(".tab").forEach(el => {
-        el.classList.toggle("active", el.dataset.tab === tab);
+        el.classList.toggle("active", el.dataset.tab === currentTab);
       });
-      if (tab === "issues") {
+      if (tab === "issues" || tab === "more") {
         multiSelectMode = false;
         selectedTrailIds.clear();
       }
-      if (updateUrl) updateIssueUrl(tab === "issues", null);
+      if (updateUrl) updateIssueUrl(isIssuesView(), null);
       renderAll(false);
     }
 
@@ -1378,23 +1643,37 @@
     function openLogModal(trailId, logToEdit = null) {
       const t = trails.find(x => x.id === trailId);
       if (!t) return;
+      const taskKey = getCurrentTaskKey();
+      if (!taskKey) return;
+      const isOneOff = taskKey.startsWith(ONE_OFF_TASK_PREFIX);
       document.getElementById("isBatchMode").value = "false";
       document.getElementById("logTrailId").value = trailId;
       document.getElementById("editLogId").value = logToEdit ? logToEdit.id : "";
-      document.getElementById("logModalTitle").textContent = `${logToEdit ? "Edit Log" : "Log Work"}: ${t.group_name} - ${t.segment_name}`;
+      document.getElementById("logModalTitle").textContent = `${logToEdit ? "Edit Log" : (isOneOff ? "Log Task" : "Log Work")}: ${t.group_name} - ${t.segment_name}`;
       document.getElementById("logSubmitBtn").textContent = logToEdit ? "Update Work Log" : "Save Work Log";
       document.getElementById("logDate").value = logToEdit ? logToEdit.date : todayISO();
       document.getElementById("logVolunteer").value = logToEdit ? (logToEdit.volunteer || "") : "";
       document.getElementById("logHours").value = logToEdit && logToEdit.hours != null ? logToEdit.hours : "";
       document.getElementById("logNotes").value = logToEdit ? (logToEdit.notes || "") : "";
       document.getElementById("seasonDoneGroup").style.display = "block";
-      document.getElementById("logSeasonDone").checked = logToEdit ? !!logToEdit.season_done : false;
+      document.getElementById("logCompletionLabel").textContent = isOneOff
+        ? "Mark this segment complete for this task"
+        : "Final work on this trail/task for the season";
+      document.getElementById("logCompletionHelp").textContent = isOneOff
+        ? "Marks this segment complete and green for this one-off task."
+        : "Marks this task complete and green on the map when checked.";
+      document.getElementById("logSeasonDone").checked = logToEdit
+        ? !!(isOneOff ? logToEdit.task_done : logToEdit.season_done)
+        : false;
 
       renderLogHistory(trailId);
       document.getElementById("logModalBackdrop").style.display = "flex";
     }
 
     function openBatchModal() {
+      const taskKey = getCurrentTaskKey();
+      if (!taskKey) return;
+      const isOneOff = taskKey.startsWith(ONE_OFF_TASK_PREFIX);
       document.getElementById("isBatchMode").value = "true";
       document.getElementById("logTrailId").value = "";
       document.getElementById("editLogId").value = "";
@@ -1405,6 +1684,12 @@
       document.getElementById("logHours").value = "";
       document.getElementById("logNotes").value = "";
       document.getElementById("seasonDoneGroup").style.display = "block";
+      document.getElementById("logCompletionLabel").textContent = isOneOff
+        ? "Mark these segments complete for this task"
+        : "Final work on these trails/tasks for the season";
+      document.getElementById("logCompletionHelp").textContent = isOneOff
+        ? "Marks all selected segments complete for this one-off task."
+        : "Marks this task complete and green on the map when checked.";
       document.getElementById("logSeasonDone").checked = false;
       document.getElementById("logHistoryBox").innerHTML = "";
       document.getElementById("logModalBackdrop").style.display = "flex";
@@ -1412,7 +1697,9 @@
 
     function renderLogHistory(trailId) {
       const box = document.getElementById("logHistoryBox");
-      const logs = workLogs.filter(l => l.trail_id === trailId && l.task === currentTab);
+      const taskKey = getCurrentTaskKey();
+      const isOneOff = taskKey && taskKey.startsWith(ONE_OFF_TASK_PREFIX);
+      const logs = workLogs.filter(l => l.trail_id === trailId && l.task === taskKey);
       const isAdmin = !!(adminSession && isAdminUser(adminSession.user));
       if (logs.length === 0) {
         box.innerHTML = `<div style="font-size:0.8rem;color:#6b7280;">No work logged for this task yet.</div>`;
@@ -1423,7 +1710,7 @@
           <div>
             <b>${l.date}</b> — ${l.volunteer || "Volunteer"}
             ${l.hours != null && l.hours !== "" ? `<span> • ${formatHours(l.hours)} hr</span>` : ""}
-            ${l.season_done ? `<span style="color:#065f46;font-weight:700;"> (Final for season)</span>` : ""}
+            ${(isOneOff ? l.task_done : l.season_done) ? `<span style="color:#065f46;font-weight:700;"> (${isOneOff ? "Task complete" : "Final for season"})</span>` : ""}
             ${l.notes ? `<div style="color:#4b5563;margin-top:2px;">${l.notes}</div>` : ""}
           </div>
           <div style="display:flex;gap:4px;">
@@ -1460,6 +1747,10 @@
       if (t === "brushing") return "Spring Brushing";
       if (t === "drains") return "Drain Work";
       if (t === "leaves") return "Leaf Blowing";
+      if (t && t.startsWith(ONE_OFF_TASK_PREFIX)) {
+        const oneOffTask = oneOffTasks.find(task => String(task.id) === t.slice(ONE_OFF_TASK_PREFIX.length));
+        if (oneOffTask) return oneOffTask.name;
+      }
       return t;
     }
 
@@ -1479,7 +1770,14 @@
       const hoursInput = document.getElementById("logHours").value.trim();
       const hours = hoursInput === "" ? null : Number(hoursInput);
       const notes = document.getElementById("logNotes").value.trim();
-      const season_done = document.getElementById("logSeasonDone").checked;
+      const taskKey = getCurrentTaskKey();
+      if (!taskKey) {
+        alert("Select a seasonal task or one-off task before logging work.");
+        return;
+      }
+      const isOneOff = taskKey.startsWith(ONE_OFF_TASK_PREFIX);
+      const completionField = isOneOff ? "task_done" : "season_done";
+      const completionValue = document.getElementById("logSeasonDone").checked;
 
       if (hours !== null && (!Number.isFinite(hours) || hours < 0)) {
         alert("Hours must be a non-negative number.");
@@ -1496,12 +1794,12 @@
           const hoursPerTrail = hours === null ? null : hours / ids.length;
           const payloads = ids.map(id => ({
             trail_id: id,
-            task: currentTab,
+            task: taskKey,
             date,
             volunteer,
             hours: hoursPerTrail,
             notes,
-            season_done
+            [completionField]: completionValue
           }));
           if (isLive) {
             const inserted = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(payloads) });
@@ -1526,7 +1824,7 @@
         const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : trail_id;
 
         if (editId) {
-          const patch = { date, volunteer, hours, notes, season_done };
+          const patch = { date, volunteer, hours, notes, [completionField]: completionValue };
           if (isLive) {
             await sbFetch(`work_logs?id=eq.${editId}`, { method: "PATCH", body: JSON.stringify(patch) });
           }
@@ -1538,7 +1836,7 @@
             "pencil2"
           );
         } else {
-          const payload = { trail_id, task: currentTab, date, volunteer, hours, notes, season_done };
+          const payload = { trail_id, task: taskKey, date, volunteer, hours, notes, [completionField]: completionValue };
           if (isLive) {
             const [inserted] = await sbFetch("work_logs", { method: "POST", body: JSON.stringify(payload) });
             workLogs.unshift(inserted);
@@ -1640,7 +1938,7 @@
         const nextIssueFilter = existingIssue.resolved ? "closed" : "open";
         const filterChanged = issueFilter !== nextIssueFilter;
         issueFilter = nextIssueFilter;
-        if (currentTab !== "issues") switchTab("issues", false);
+        if (!isIssuesView()) switchTab("issues", false);
         else if (filterChanged) renderAll(false);
         document.getElementById("issueModalTitle").textContent = "Update / Clear Trail Issue";
         document.getElementById("issueId").value = existingIssue.id;
@@ -1849,7 +2147,7 @@
 
     // CSV Export
     function exportCSV() {
-      const rows = [["Date", "Task", "Trail Group", "Segment", "Volunteer", "Hours", "Final for Season", "Notes"]];
+      const rows = [["Date", "Task", "Trail Group", "Segment", "Volunteer", "Hours", "Task Complete", "Notes"]];
       workLogs.forEach(l => {
         const t = trails.find(x => x.id === l.trail_id);
         rows.push([
@@ -1859,7 +2157,7 @@
           t ? t.segment_name : "",
           l.volunteer || "",
           l.hours == null ? "" : l.hours,
-          l.season_done ? "Yes" : "No",
+          (l.task && l.task.startsWith(ONE_OFF_TASK_PREFIX) ? l.task_done : l.season_done) ? "Yes" : "No",
           (l.notes || "").replace(/"/g, '""')
         ]);
       });
@@ -1940,7 +2238,7 @@
 
     function closeModal(id) {
       document.getElementById(id).style.display = "none";
-      if (id === "issueModalBackdrop") updateIssueUrl(currentTab === "issues", null);
+      if (id === "issueModalBackdrop") updateIssueUrl(isIssuesView(), null);
     }
 
     // Seasonal tab selection based on current month
