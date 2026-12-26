@@ -4,14 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PVCA Trail Maintenance Tracker</title>
-  
-	<!-- Modern browsers - does this work? -->
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-	<!-- Legacy fallback (place in root) -->
-<link rel="icon" sizes="any" href="/favicon.ico">  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-	<!-- Apple devices (place in root) -->
-<link rel="apple-touch-icon" href="/pvca-topo-180.png">
-  
+  <meta name="theme-color" content="#1b4332" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="PVCA Trails" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./pvca-topo-180.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -308,6 +309,8 @@
     .st-done { background: #d1fae5; color: #065f46; }
     .st-partial { background: #fef3c7; color: #92400e; }
     .st-todo { background: #fee2e2; color: #991b1b; }
+    .st-closed { background: #e5e7eb; color: #374151; }
+    .trail-access-toggle { flex-shrink: 0; padding: 4px 7px; font-size: 0.7rem; }
 
     .issue-card {
       background: #fff;
@@ -716,9 +719,9 @@
     const issueMarkers = [];
 
     const SAMPLE_TRAILS = [
-      { id: "mainline-south", group_name: "Mainline Trail", segment_name: "South", coords: [[47.792, -122.095], [47.796, -122.093]] },
-      { id: "mainline-north", group_name: "Mainline Trail", segment_name: "North", coords: [[47.796, -122.093], [47.801, -122.091]] },
-      { id: "beaver-dam-loop", group_name: "Beaver Dam Loop", segment_name: "Full Loop", coords: [[47.796, -122.093], [47.797, -122.088], [47.800, -122.089], [47.801, -122.091]] }
+      { id: "mainline-south", group_name: "Mainline Trail", segment_name: "South", coords: [[47.792, -122.095], [47.796, -122.093]], access_status: "open" },
+      { id: "mainline-north", group_name: "Mainline Trail", segment_name: "North", coords: [[47.796, -122.093], [47.801, -122.091]], access_status: "open" },
+      { id: "beaver-dam-loop", group_name: "Beaver Dam Loop", segment_name: "Full Loop", coords: [[47.796, -122.093], [47.797, -122.088], [47.800, -122.089], [47.801, -122.091]], access_status: "open" }
     ];
 
     function cleanUrl(u) {
@@ -740,7 +743,12 @@
           ? trail.group_name
           : `${trail.group_name} - ${trail.segment_name}`
       );
-      return { ...trail, group_name: parsed.group_name, segment_name: parsed.segment_name };
+      return {
+        ...trail,
+        group_name: parsed.group_name,
+        segment_name: parsed.segment_name,
+        access_status: trail.access_status === "temporarily_closed" ? "temporarily_closed" : "open"
+      };
     }
 
     function trailIdentityKey(trail) {
@@ -785,7 +793,8 @@
           id: createImportedTrailId(trail, usedIds),
           group_name: trail.group_name,
           segment_name: trail.segment_name,
-          coords: trail.coords
+          coords: trail.coords,
+          access_status: "open"
         });
       });
 
@@ -1023,7 +1032,7 @@
       ]);
 
       liveTrails = dbTrails || [];
-      trails = liveTrails.length ? liveTrails.map(normalizeStoredTrail) : SAMPLE_TRAILS;
+      trails = liveTrails.length ? liveTrails.map(normalizeStoredTrail) : SAMPLE_TRAILS.map(normalizeStoredTrail);
 
       workLogs = dbLogs || [];
       issues = dbIssues || [];
@@ -1038,7 +1047,7 @@
       liveTrails = null;
       updateSyncBadge();
       const savedTrails = localStorage.getItem("pvca_trails");
-      trails = savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS;
+      trails = (savedTrails ? JSON.parse(savedTrails) : SAMPLE_TRAILS).map(normalizeStoredTrail);
       workLogs = JSON.parse(localStorage.getItem("pvca_logs") || "[]");
       issues = JSON.parse(localStorage.getItem("pvca_issues") || "[]");
       oneOffTasks = JSON.parse(localStorage.getItem("pvca_one_off_tasks") || "[]");
@@ -1092,19 +1101,79 @@
       return task ? `${ONE_OFF_TASK_PREFIX}${task.id}` : null;
     }
 
-    function getTrailStatus(trailId, task) {
+    function getTrailStatus(trail, task) {
       const year = new Date().getFullYear().toString();
       const isOneOff = task.startsWith(ONE_OFF_TASK_PREFIX);
       const logs = workLogs.filter(l =>
-        l.trail_id === trailId &&
+        l.trail_id === trail.id &&
         l.task === task &&
         (isOneOff || (l.date || "").startsWith(year))
       );
-      if (logs.length === 0) return { code: "todo", label: "Needs Work", color: "#dc2626", count: 0 };
+      if (logs.length === 0) {
+        return trail.access_status === "temporarily_closed"
+          ? { code: "closed", label: "Temporarily Closed", color: "#6b7280", count: 0 }
+          : { code: "todo", label: "Needs Work", color: "#dc2626", count: 0 };
+      }
       const isFinal = logs.some(l => isOneOff ? l.task_done : l.season_done);
       return isFinal
         ? { code: "done", label: isOneOff ? "Done" : `Done (${logs.length}x)`, color: "#16a34a", count: logs.length }
         : { code: "partial", label: isOneOff ? `In progress (${logs.length}x)` : `Pass ${logs.length} (Active)`, color: "#d97706", count: logs.length };
+    }
+
+    function appendTrailAccessToggle(row, trail) {
+      const isAdmin = !!(adminSession && isAdminUser(adminSession.user));
+      if (isLive && !isAdmin) return;
+
+      const isClosed = trail.access_status === "temporarily_closed";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-muted trail-access-toggle";
+      button.textContent = isClosed ? "Reopen" : "Close";
+      button.setAttribute("aria-label", `${isClosed ? "Reopen" : "Temporarily close"} ${trail.group_name} - ${trail.segment_name}`);
+      button.addEventListener("click", event => {
+        event.stopPropagation();
+        toggleTrailAccessStatus(trail.id, button);
+      });
+      row.appendChild(button);
+    }
+
+    async function toggleTrailAccessStatus(trailId, button) {
+      const trail = trails.find(item => String(item.id) === String(trailId));
+      if (!trail) {
+        alert("Could not find that trail segment.");
+        return;
+      }
+      if (isLive && !(adminSession && isAdminUser(adminSession.user))) {
+        openAdminLogin();
+        return;
+      }
+
+      const nextStatus = trail.access_status === "temporarily_closed" ? "open" : "temporarily_closed";
+      button.disabled = true;
+      try {
+        if (isLive) {
+          const updatedTrails = await sbFetch(`trails?id=eq.${encodeURIComponent(String(trailId))}`, {
+            method: "PATCH",
+            body: JSON.stringify({ access_status: nextStatus }),
+            adminOnly: true
+          });
+          if (!Array.isArray(updatedTrails) || !updatedTrails.some(item => String(item.id) === String(trailId))) {
+            throw new Error("Supabase did not update the trail access status.");
+          }
+          liveTrails = (liveTrails || []).map(item =>
+            String(item.id) === String(trailId) ? { ...item, access_status: nextStatus } : item
+          );
+        }
+
+        trail.access_status = nextStatus;
+        saveLocalState();
+        renderAll(false);
+      } catch (err) {
+        alert("Failed to update trail access status: " + err.message);
+        if (err.message.includes("sign in as an admin")) openAdminLogin(err.message);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     function renderAll(fitBounds = false) {
@@ -1129,7 +1198,7 @@
 
         const st = !activeTaskKey
           ? { color: "#4b5563" }
-          : getTrailStatus(t.id, activeTaskKey);
+          : getTrailStatus(t, activeTaskKey);
 
         const isSelected = selectedTrailIds.has(t.id);
         const line = L.polyline(t.coords, {
@@ -1137,6 +1206,11 @@
           weight: isSelected ? 7 : 5,
           opacity: 0.9
         }).addTo(map);
+        const statusLabel = st.label || (issuesView ? "Issues" : "");
+        const closureNote = t.access_status === "temporarily_closed" && st.code !== "closed"
+          ? "<br>Temporarily Closed"
+          : "";
+        line.bindTooltip(`<strong>${t.group_name}</strong> (${t.segment_name})<br>${statusLabel}${closureNote}`);
 
         line.on("click", (e) => {
           if (pinDropMode) {
@@ -1247,7 +1321,7 @@
 
       Object.keys(groups).sort().forEach(gName => {
         const segs = groups[gName];
-        const doneCount = segs.filter(s => getTrailStatus(s.id, currentTab).code === "done").length;
+        const doneCount = segs.filter(s => getTrailStatus(s, currentTab).code === "done").length;
         const allChecked = segs.every(s => selectedTrailIds.has(s.id));
 
         const card = document.createElement("div");
@@ -1265,7 +1339,7 @@
         card.appendChild(header);
 
         segs.forEach(seg => {
-          const st = getTrailStatus(seg.id, currentTab);
+          const st = getTrailStatus(seg, currentTab);
           const row = document.createElement("div");
           row.className = "segment-row";
           row.innerHTML = `
@@ -1273,11 +1347,14 @@
               ${multiSelectMode ? `<input type="checkbox" ${selectedTrailIds.has(seg.id) ? "checked" : ""} onclick="event.stopPropagation(); toggleTrailSelect('${seg.id}')" />` : ""}
               <div>
                 <div class="segment-name">${seg.segment_name}</div>
-                <div class="segment-sub">${st.count > 0 ? `${st.count} log(s) this year` : "Tap to log work"}</div>
+                <div class="segment-sub">${seg.access_status === "temporarily_closed"
+                  ? (st.count > 0 ? `Temporarily closed • ${st.count} log(s) this year` : "Temporarily closed • no work logged")
+                  : (st.count > 0 ? `${st.count} log(s) this year` : "Tap to log work")}</div>
               </div>
             </div>
             <span class="status-pill st-${st.code}">${st.label}</span>
           `;
+          appendTrailAccessToggle(row, seg);
           row.onclick = () => {
             if (multiSelectMode) {
               toggleTrailSelect(seg.id);
@@ -1326,7 +1403,7 @@
         });
         Object.keys(groups).sort().forEach(groupName => {
           const segments = groups[groupName];
-          const doneCount = segments.filter(segment => getTrailStatus(segment.id, taskKey).code === "done").length;
+          const doneCount = segments.filter(segment => getTrailStatus(segment, taskKey).code === "done").length;
           const allChecked = segments.every(segment => selectedTrailIds.has(segment.id));
           const card = document.createElement("div");
           card.className = "group-card";
@@ -1351,7 +1428,7 @@
           card.appendChild(header);
 
           segments.forEach(segment => {
-            const status = getTrailStatus(segment.id, taskKey);
+            const status = getTrailStatus(segment, taskKey);
             const row = document.createElement("div");
             row.className = "segment-row";
             const left = document.createElement("div");
@@ -1370,13 +1447,16 @@
             name.textContent = segment.segment_name;
             const subtitle = document.createElement("div");
             subtitle.className = "segment-sub";
-            subtitle.textContent = status.count > 0 ? `${status.count} work log(s) for this task` : "Tap to log work";
+            subtitle.textContent = segment.access_status === "temporarily_closed"
+              ? (status.count > 0 ? `Temporarily closed • ${status.count} work log(s) for this task` : "Temporarily closed • no work logged")
+              : (status.count > 0 ? `${status.count} work log(s) for this task` : "Tap to log work");
             details.append(name, subtitle);
             left.appendChild(details);
             const pill = document.createElement("span");
             pill.className = `status-pill st-${status.code}`;
             pill.textContent = status.label;
             row.append(left, pill);
+            appendTrailAccessToggle(row, segment);
             row.addEventListener("click", () => {
               if (multiSelectMode) toggleTrailSelect(segment.id);
               else openLogModal(segment.id);
@@ -1400,7 +1480,7 @@
 
       oneOffTasks.forEach(oneOffTask => {
         const key = `${ONE_OFF_TASK_PREFIX}${oneOffTask.id}`;
-        const doneCount = trails.filter(trail => getTrailStatus(trail.id, key).code === "done").length;
+        const doneCount = trails.filter(trail => getTrailStatus(trail, key).code === "done").length;
         const card = document.createElement("div");
         card.className = "group-card";
         const header = document.createElement("div");
@@ -2251,6 +2331,31 @@
 
     switchTab(getSeasonalTab(), false);
 
+    async function registerServiceWorker() {
+      if (!("serviceWorker" in navigator)) return;
+
+      const hadController = !!navigator.serviceWorker.controller;
+      let isReloadingForUpdate = false;
+      if (hadController) {
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (isReloadingForUpdate) return;
+          isReloadingForUpdate = true;
+          window.location.reload();
+        });
+      }
+
+      try {
+        const serviceWorkerUrl = new URL("./service-worker.js", document.baseURI);
+        const registration = await navigator.serviceWorker.register(serviceWorkerUrl, {
+          updateViaCache: "none"
+        });
+        await registration.update();
+      } catch (err) {
+        console.error("Service worker registration or version check failed:", err);
+      }
+    }
+
+    registerServiceWorker();
     initApp();
   </script>
 </body>
