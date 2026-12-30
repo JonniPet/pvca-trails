@@ -459,7 +459,7 @@
     <button class="tab active" data-tab="brushing" aria-label="Spring Brushing" onclick="switchTab('brushing')"><span class="tab-label-full">🌿 Spring Brushing</span><span class="tab-label-short">🌿 Spring</span></button>
     <button class="tab" data-tab="drains" aria-label="Drain Work" onclick="switchTab('drains')"><span class="tab-label-full">💧 Drain Work</span><span class="tab-label-short">💧 Drains</span></button>
     <button class="tab" data-tab="leaves" aria-label="Leaf Blowing" onclick="switchTab('leaves')"><span class="tab-label-full">🍂 Leaf Blowing</span><span class="tab-label-short">🍂 Leaves</span></button>
-    <button class="tab" data-tab="more" aria-label="More: issues and one-off tasks" onclick="switchTab('more')"><span class="tab-label-full">More</span><span class="tab-label-short">More</span><span id="openIssueCount" class="badge">0</span></button>
+    <button class="tab" data-tab="more" aria-label="Issues" onclick="switchTab('more')"><span class="tab-label-full">⚠️ Issues</span><span class="tab-label-short">Issues</span><span id="openIssueCount" class="badge">0</span></button>
   </div>
 
   <div class="main">
@@ -522,15 +522,46 @@
 
   <div class="modal-backdrop" id="oneOffTaskModalBackdrop">
     <div class="modal">
-      <h2>Create One-Off Task</h2>
+      <h2 id="oneOffTaskModalTitle">Report Park Wide Issue</h2>
       <form id="oneOffTaskForm" onsubmit="saveOneOffTask(event)">
+        <input type="hidden" id="oneOffTaskId" />
         <div class="form-group">
-          <label for="oneOffTaskName">Task name</label>
-          <input type="text" id="oneOffTaskName" maxlength="80" placeholder="e.g., 2026 Dec Snow Storm" required />
+          <label for="oneOffTaskName">Issue title</label>
+          <input type="text" id="oneOffTaskName" maxlength="80" placeholder="e.g., Storm cleanup" required />
+        </div>
+        <div class="form-group">
+          <label for="oneOffTaskDescription">Description</label>
+          <textarea id="oneOffTaskDescription" rows="2" placeholder="Describe the park-wide issue and work needed"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="oneOffTaskReporter">Reported By</label>
+          <input type="text" id="oneOffTaskReporter" placeholder="Your name" required />
+        </div>
+        <div class="form-group">
+          <label for="oneOffTaskDate">Date Reported</label>
+          <input type="date" id="oneOffTaskDate" required />
+        </div>
+        <div id="oneOffTaskResolveSection" style="display:none;border-top:1px solid #e5e7eb;padding-top:10px;margin-top:10px;">
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="oneOffTaskResolvedCheck" style="width:auto;" onchange="toggleOneOffTaskCompletionFields()" />
+              Mark Park Wide Issue Completed
+            </label>
+          </div>
+          <div id="oneOffTaskCompletionFields" style="display:none;">
+            <div class="form-group">
+              <label for="oneOffTaskCompletedBy">Completed By</label>
+              <input type="text" id="oneOffTaskCompletedBy" placeholder="Volunteer name" />
+            </div>
+            <div class="form-group">
+              <label for="oneOffTaskDateCompleted">Date Completed</label>
+              <input type="date" id="oneOffTaskDateCompleted" />
+            </div>
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-muted" onclick="closeModal('oneOffTaskModalBackdrop')">Cancel</button>
-          <button type="submit" class="btn btn-accent">Create Task</button>
+          <button type="submit" class="btn btn-accent" id="oneOffTaskSubmitBtn">Save Park Wide Issue</button>
         </div>
       </form>
     </div>
@@ -1177,7 +1208,7 @@
     }
 
     function renderAll(fitBounds = false) {
-      const openCount = issues.filter(i => !i.resolved).length;
+      const openCount = issues.filter(i => !i.resolved).length + oneOffTasks.filter(task => !task.resolved).length;
       document.getElementById("openIssueCount").textContent = openCount;
       renderMap(fitBounds);
       renderSidebar();
@@ -1228,7 +1259,9 @@
         trailLayers[t.id] = line;
       });
 
-      const visibleIssues = issuesView ? getVisibleIssues() : issues;
+      const visibleIssues = issuesView
+        ? getVisibleIssues()
+        : issues.filter(issue => !issue.resolved || isRecentlyClosedIssue(issue));
       visibleIssues.forEach(iss => {
         const iconHtml = iss.resolved
           ? `<div style="background:#16a34a;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);">✓</div>`
@@ -1250,56 +1283,86 @@
       const list = document.getElementById("sidebarList");
       list.innerHTML = "";
 
-      if (currentTab === "more" && moreSection === "tasks") {
+      if (currentTab === "more" && moreSection === "tasks" && selectedOneOffTaskId) {
         renderOneOffTasks(toolbar, list);
         return;
       }
 
       if (isIssuesView()) {
-        const visibleIssues = getVisibleIssues();
+        const visibleIssues = getVisibleIssueEntries();
         toolbar.innerHTML = `
-          ${renderMoreSectionButtons("issues")}
-          <span style="font-size:0.82rem;font-weight:600;color:#374151;">Trail Hazards &amp; Maintenance Needs</span>
+          <span style="font-size:0.82rem;font-weight:600;color:#374151;">Park Wide Issues &amp; Trail Issues</span>
           <div class="issue-toolbar-actions">
             <button class="btn btn-muted" onclick="shareOpenIssuesLink()">🔗 Share Open Issues</button>
-            <button class="btn btn-danger" onclick="startPinDrop()">+ Report Issue</button>
+            <button class="btn btn-muted" onclick="openOneOffTaskModal()">+ Park Wide Issue</button>
+            <button class="btn btn-danger" onclick="startPinDrop()">+ Trail Issue</button>
           </div>
           <div class="issue-filters" role="group" aria-label="Filter issues">
-            <button class="btn btn-muted issue-filter ${issueFilter === "open" ? "active" : ""}" aria-pressed="${issueFilter === "open"}" onclick="setIssueFilter('open')">Open (${issues.filter(issue => !issue.resolved).length})</button>
+            <button class="btn btn-muted issue-filter ${issueFilter === "open" ? "active" : ""}" aria-pressed="${issueFilter === "open"}" onclick="setIssueFilter('open')">Open (${issues.filter(issue => !issue.resolved).length + oneOffTasks.filter(task => !task.resolved).length})</button>
             <button class="btn btn-muted issue-filter ${issueFilter === "closed" ? "active" : ""}" aria-pressed="${issueFilter === "closed"}" onclick="setIssueFilter('closed')">Last 5 closed</button>
           </div>
         `;
         if (visibleIssues.length === 0) {
           list.innerHTML = issueFilter === "open"
-            ? `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No open issues. Tap <b>+ Report Issue</b> to drop a pin on the map.</div>`
+            ? `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No open issues. Report a Park Wide Issue or add a Trail Issue from the map.</div>`
             : `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No closed issues yet.</div>`;
           return;
         }
-        visibleIssues.forEach(iss => {
-          const t = trails.find(x => x.id === iss.trail_id);
-          const trailLabel = t ? `${t.group_name} - ${t.segment_name}` : "General Park Area";
+        visibleIssues.forEach(entry => {
+          const { record, parkWide } = entry;
+          const trail = parkWide ? null : trails.find(x => x.id === record.trail_id);
+          const locationLabel = parkWide
+            ? "Park Wide"
+            : (trail ? `${trail.group_name} - ${trail.segment_name}` : "General Park Area");
           const card = document.createElement("div");
-          card.className = `issue-card ${iss.resolved ? "resolved" : ""}`;
-          card.innerHTML = `
-            <div class="issue-top">
-              <span class="issue-cat">${iss.resolved ? "✅" : "⚠️"} ${iss.category}</span>
-              <span class="status-pill ${iss.resolved ? "st-done" : "st-todo"}">${iss.resolved ? "Cleared" : "Open"}</span>
-            </div>
-            <div class="issue-desc">${iss.description}</div>
-            <div class="issue-meta"><b>${trailLabel}</b> • Reported ${iss.date_reported} by ${iss.reporter || "Volunteer"}${iss.resolved ? ` • Cleared ${iss.date_cleared || ""} by ${iss.cleared_by || "Crew"}` : ""}</div>
-          `;
-          card.onclick = () => openIssueModal(iss);
-          if (!iss.resolved) {
+          card.className = `issue-card ${record.resolved ? "resolved" : ""}`;
+          const top = document.createElement("div");
+          top.className = "issue-top";
+          const title = document.createElement("span");
+          title.className = "issue-cat";
+          title.textContent = `${record.resolved ? "✅" : "⚠️"} ${parkWide ? record.name : record.category}`;
+          const status = document.createElement("span");
+          status.className = `status-pill ${record.resolved ? "st-done" : "st-todo"}`;
+          status.textContent = parkWide ? (record.resolved ? "Completed" : "Open") : (record.resolved ? "Cleared" : "Open");
+          top.append(title, status);
+          card.appendChild(top);
+
+          if (record.description) {
+            const description = document.createElement("div");
+            description.className = "issue-desc";
+            description.textContent = record.description;
+            card.appendChild(description);
+          }
+          const meta = document.createElement("div");
+          meta.className = "issue-meta";
+          const location = document.createElement("b");
+          location.textContent = locationLabel;
+          meta.append(location, document.createTextNode(` • Reported ${record.date_reported || ""} by ${record.reporter || "Volunteer"}${record.resolved ? ` • ${parkWide ? "Completed" : "Cleared"} ${record.date_cleared || ""} by ${record.cleared_by || "Crew"}` : ""}`));
+          card.appendChild(meta);
+
+          card.onclick = () => parkWide ? openOneOffTaskModal(record) : openIssueModal(record);
+          if (parkWide) {
+            const progressButton = document.createElement("button");
+            progressButton.type = "button";
+            progressButton.className = "btn btn-muted";
+            progressButton.style.marginTop = "8px";
+            progressButton.textContent = "View segment progress";
+            progressButton.onclick = event => {
+              event.stopPropagation();
+              selectOneOffTask(record.id);
+            };
+            card.appendChild(progressButton);
+          } else if (!record.resolved) {
             const shareButton = document.createElement("button");
             shareButton.type = "button";
             shareButton.className = "btn btn-muted issue-share-btn";
             shareButton.textContent = "🔗 Share";
-            shareButton.setAttribute("aria-label", `Share ${iss.category} issue`);
+            shareButton.setAttribute("aria-label", `Share ${record.category} issue`);
             shareButton.onclick = event => {
               event.stopPropagation();
-              shareIssueLink(iss.id);
+              shareIssueLink(record.id);
             };
-            card.querySelector(".issue-top").appendChild(shareButton);
+            top.appendChild(shareButton);
           }
           list.appendChild(card);
         });
@@ -1369,23 +1432,13 @@
       });
     }
 
-    function renderMoreSectionButtons(activeSection) {
-      return `
-        <div class="more-switcher" role="group" aria-label="More sections">
-          <button class="btn btn-muted ${activeSection === "issues" ? "active" : ""}" aria-pressed="${activeSection === "issues"}" onclick="setMoreSection('issues')">Issues</button>
-          <button class="btn btn-muted ${activeSection === "tasks" ? "active" : ""}" aria-pressed="${activeSection === "tasks"}" onclick="setMoreSection('tasks')">One-Off Tasks</button>
-        </div>
-      `;
-    }
-
     function renderOneOffTasks(toolbar, list) {
       const task = oneOffTasks.find(item => String(item.id) === String(selectedOneOffTaskId));
       const taskKey = task ? `${ONE_OFF_TASK_PREFIX}${task.id}` : null;
       if (task) {
         toolbar.innerHTML = `
-          ${renderMoreSectionButtons("tasks")}
           <div class="issue-toolbar-actions">
-            <button class="btn btn-muted" onclick="returnToOneOffTasks()">← All One-Off Tasks</button>
+            <button class="btn btn-muted" onclick="returnToOneOffTasks()">← Park Wide Issues</button>
             <button class="btn ${multiSelectMode ? "btn-warn" : "btn-muted"}" onclick="toggleMultiSelect()">
               ${multiSelectMode ? "✓ Multi-Select Active" : "☑️ Multi-Select"}
             </button>
@@ -1468,59 +1521,14 @@
         return;
       }
 
-      toolbar.innerHTML = `
-        ${renderMoreSectionButtons("tasks")}
-        <span style="font-size:0.82rem;font-weight:600;color:#374151;">Track a one-off job across trail segments</span>
-        <button class="btn btn-accent" onclick="openOneOffTaskModal()">+ New One-Off Task</button>
-      `;
-      if (oneOffTasks.length === 0) {
-        list.innerHTML = `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">No one-off tasks yet. Create one to track work by trail segment.</div>`;
-        return;
-      }
-
-      oneOffTasks.forEach(oneOffTask => {
-        const key = `${ONE_OFF_TASK_PREFIX}${oneOffTask.id}`;
-        const doneCount = trails.filter(trail => getTrailStatus(trail, key).code === "done").length;
-        const card = document.createElement("div");
-        card.className = "group-card";
-        const header = document.createElement("div");
-        header.className = "group-header";
-        const title = document.createElement("div");
-        title.className = "group-title";
-        title.textContent = oneOffTask.name;
-        const count = document.createElement("span");
-        count.className = "group-count";
-        count.textContent = `${doneCount}/${trails.length} done`;
-        header.append(title, count);
-        card.appendChild(header);
-        const row = document.createElement("div");
-        row.className = "segment-row";
-        row.setAttribute("role", "button");
-        row.setAttribute("tabindex", "0");
-        row.textContent = "View segment progress";
-        row.addEventListener("click", () => selectOneOffTask(oneOffTask.id));
-        row.addEventListener("keydown", event => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            selectOneOffTask(oneOffTask.id);
-          }
-        });
-        card.appendChild(row);
-        list.appendChild(card);
-      });
-    }
-
-    function setMoreSection(section) {
-      moreSection = section === "tasks" ? "tasks" : "issues";
-      multiSelectMode = false;
-      selectedTrailIds.clear();
-      cancelPinDrop();
-      updateIssueUrl(isIssuesView(), null);
-      renderAll(false);
+      toolbar.innerHTML = `<span style="font-size:0.82rem;font-weight:600;color:#374151;">Park Wide Issue segment progress</span>`;
+      list.innerHTML = `<div style="padding:20px;text-align:center;color:#6b7280;font-size:0.85rem;">Select a Park Wide Issue from the Issues list to view its segment progress.</div>`;
     }
 
     function selectOneOffTask(taskId) {
       selectedOneOffTaskId = taskId;
+      moreSection = "tasks";
+      currentTab = "more";
       multiSelectMode = false;
       selectedTrailIds.clear();
       renderAll(false);
@@ -1528,45 +1536,79 @@
 
     function returnToOneOffTasks() {
       selectedOneOffTaskId = null;
+      moreSection = "issues";
       multiSelectMode = false;
       selectedTrailIds.clear();
       renderAll(false);
     }
 
-    function openOneOffTaskModal() {
-      document.getElementById("oneOffTaskName").value = "";
+    function toggleOneOffTaskCompletionFields() {
+      const checked = document.getElementById("oneOffTaskResolvedCheck").checked;
+      document.getElementById("oneOffTaskCompletionFields").style.display = checked ? "block" : "none";
+    }
+
+    function openOneOffTaskModal(existingTask = null) {
+      document.getElementById("oneOffTaskModalTitle").textContent = existingTask ? "Update Park Wide Issue" : "Report Park Wide Issue";
+      document.getElementById("oneOffTaskSubmitBtn").textContent = existingTask ? "Save Changes" : "Save Park Wide Issue";
+      document.getElementById("oneOffTaskId").value = existingTask ? existingTask.id : "";
+      document.getElementById("oneOffTaskName").value = existingTask ? existingTask.name : "";
+      document.getElementById("oneOffTaskDescription").value = existingTask ? (existingTask.description || "") : "";
+      document.getElementById("oneOffTaskReporter").value = existingTask ? (existingTask.reporter || "Volunteer") : "";
+      document.getElementById("oneOffTaskDate").value = existingTask
+        ? (existingTask.date_reported || (existingTask.created_at || "").slice(0, 10) || todayISO())
+        : todayISO();
+      document.getElementById("oneOffTaskResolveSection").style.display = existingTask ? "block" : "none";
+      document.getElementById("oneOffTaskResolvedCheck").checked = !!(existingTask && existingTask.resolved);
+      document.getElementById("oneOffTaskCompletedBy").value = existingTask ? (existingTask.cleared_by || "") : "";
+      document.getElementById("oneOffTaskDateCompleted").value = existingTask
+        ? (existingTask.date_cleared || todayISO())
+        : "";
+      toggleOneOffTaskCompletionFields();
       document.getElementById("oneOffTaskModalBackdrop").style.display = "flex";
       document.getElementById("oneOffTaskName").focus();
     }
 
     async function saveOneOffTask(event) {
       event.preventDefault();
+      const id = document.getElementById("oneOffTaskId").value;
       const name = document.getElementById("oneOffTaskName").value.trim();
+      const description = document.getElementById("oneOffTaskDescription").value.trim();
+      const reporter = document.getElementById("oneOffTaskReporter").value.trim();
+      const date_reported = document.getElementById("oneOffTaskDate").value;
+      const resolved = !!id && document.getElementById("oneOffTaskResolvedCheck").checked;
+      const cleared_by = resolved ? document.getElementById("oneOffTaskCompletedBy").value.trim() : null;
+      const date_cleared = resolved ? document.getElementById("oneOffTaskDateCompleted").value : null;
       if (!name) return;
-      if (oneOffTasks.some(task => task.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
-        alert("A one-off task with that name already exists.");
+      if (oneOffTasks.some(task => String(task.id) !== String(id) && task.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+        alert("A Park Wide Issue with that title already exists.");
         return;
       }
 
       try {
-        let task;
-        if (isLive) {
-          const [inserted] = await sbFetch("one_off_tasks", {
-            method: "POST",
-            body: JSON.stringify({ name })
-          });
-          task = inserted;
+        const payload = { name, description, reporter, date_reported, resolved, cleared_by, date_cleared };
+        if (id) {
+          if (isLive) {
+            await sbFetch(`one_off_tasks?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+          }
+          oneOffTasks = oneOffTasks.map(task => String(task.id) === String(id) ? { ...task, ...payload } : task);
         } else {
-          task = { id: crypto.randomUUID(), name, created_at: new Date().toISOString() };
+          let task;
+          if (isLive) {
+            const [inserted] = await sbFetch("one_off_tasks", {
+              method: "POST",
+              body: JSON.stringify(payload)
+            });
+            task = inserted;
+          } else {
+            task = { id: crypto.randomUUID(), ...payload, created_at: new Date().toISOString() };
+          }
+          oneOffTasks.unshift(task);
         }
-        oneOffTasks.unshift(task);
         saveLocalState();
-        selectedOneOffTaskId = task.id;
-        moreSection = "tasks";
         closeModal("oneOffTaskModalBackdrop");
         renderAll(false);
       } catch (err) {
-        alert("Failed to create one-off task: " + err.message);
+        alert(`Failed to save Park Wide Issue: ${err.message}`);
       }
     }
 
@@ -1574,6 +1616,11 @@
       if (tab === "issues") {
         currentTab = "more";
         moreSection = "issues";
+        selectedOneOffTaskId = null;
+      } else if (tab === "more") {
+        currentTab = "more";
+        moreSection = "issues";
+        selectedOneOffTaskId = null;
       } else {
         currentTab = tab;
       }
@@ -1601,6 +1648,46 @@
           return bClosed - aClosed;
         })
         .slice(0, 5);
+    }
+
+    function isRecentlyClosedIssue(issue) {
+      const closedDate = issue.date_cleared || issue.updated_at || issue.created_at || issue.date_reported;
+      if (!closedDate) return false;
+
+      const closedAt = /^\d{4}-\d{2}-\d{2}$/.test(closedDate)
+        ? new Date(`${closedDate}T00:00:00`).getTime()
+        : Date.parse(closedDate);
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 5);
+      cutoff.setHours(0, 0, 0, 0);
+      return Number.isFinite(closedAt) && closedAt >= cutoff.getTime();
+    }
+
+    function getVisibleIssueEntries() {
+      let entries = [
+        ...oneOffTasks.map(record => ({ record, parkWide: true })),
+        ...issues.map(record => ({ record, parkWide: false }))
+      ];
+      entries = entries.filter(({ record }) => issueFilter === "open" ? !record.resolved : !!record.resolved);
+
+      if (issueFilter === "closed") {
+        entries = entries
+          .sort((a, b) => {
+            const closedDate = entry => Date.parse(
+              entry.record.date_cleared || entry.record.updated_at ||
+              entry.record.created_at || entry.record.date_reported || ""
+            ) || 0;
+            return closedDate(b) - closedDate(a);
+          })
+          .slice(0, 5);
+      }
+
+      return entries.sort((a, b) => {
+        if (a.parkWide !== b.parkWide) return a.parkWide ? -1 : 1;
+        const aDate = Date.parse(a.record.date_reported || a.record.created_at || "") || 0;
+        const bDate = Date.parse(b.record.date_reported || b.record.created_at || "") || 0;
+        return bDate - aDate;
+      });
     }
 
     function setIssueFilter(filter) {
